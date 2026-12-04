@@ -30,10 +30,10 @@ def gather_inputs(
     min_orders: int = DEFAULT_MIN_ORDERS,
 ) -> BookInputs:
     months = [
-        AccountMonth(int(c), m, int(n), float(rev))
-        for c, m, n, rev in con.execute(
-            "SELECT customer_id, month_start, order_days, revenue FROM account_months "
-            "ORDER BY CAST(customer_id AS BIGINT), month_start"
+        AccountMonth(int(c), m, int(n), float(rev), country)
+        for c, m, n, rev, country in con.execute(
+            "SELECT customer_id, month_start, order_days, revenue, country FROM account_months "
+            "ORDER BY CAST(customer_id AS BIGINT), month_start, country"
         ).fetchall()
     ]
     # Call order: accounts overdue at the starting threshold first, largest trailing
@@ -62,8 +62,14 @@ def gather_inputs(
             (SELECT count(*) FROM order_days),
             (SELECT count(*) FROM account_cadence WHERE scorable),
             (SELECT coalesce(sum(revenue_12m), 0) FROM account_cadence WHERE scorable),
-            (SELECT count(*) FROM account_cadence WHERE NOT scorable)
-        """
+            (SELECT count(*) FROM account_cadence WHERE NOT scorable),
+            -- The Summary sheet's grand total, added up a second way: straight from
+            -- the clean lines by country and month, not from account_months.
+            (SELECT sum(revenue) FROM (
+                SELECT country, date_trunc('month', order_date) AS m, sum(revenue) AS revenue
+                FROM clean_lines WHERE order_date <= ? GROUP BY country, m))
+        """,
+        [as_of],
     ).fetchone()
     expected = {
         "revenue_total": float(totals[0]),
@@ -71,6 +77,7 @@ def gather_inputs(
         "order_days": totals[2],
         "scorable_accounts": totals[3],
         "scorable_revenue_12m": float(totals[4]),
+        "summary_revenue_total": float(totals[6]),
     }
     excluded = ", ".join(f"{k} {v:,}" for k, v in report.excluded.items() if v)
     notes = [

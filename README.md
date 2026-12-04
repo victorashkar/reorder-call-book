@@ -41,7 +41,9 @@ in a workbook the team can open, filter and trust.
    on is a formula. Changing the threshold cell reflows the flags and totals.
    The source has no sales reps, so each account gets a made-up owner from a
    fixed list of five names, chosen by a hash of its customer ID. Every sheet
-   that shows it labels it "Owner (synthetic, not in the source data)".
+   that shows it labels it "Owner (synthetic, not in the source data)". A
+   Summary sheet totals revenue by country and month, and the call list by
+   country, with SUMIFS and COUNTIFS.
 5. **Check** by recalculating the workbook in headless LibreOffice and comparing
    its formula results with SQL and plain Python.
 
@@ -73,7 +75,7 @@ flowchart LR
 | `cadence.py` + `sql/cadence.sql` | per-account rhythm as of a cutoff, no later orders used |
 | `pipeline.py` | run the steps and gather the workbook inputs |
 | `owners.py` | assign each account a synthetic owner by a hash of its customer ID |
-| `workbook.py` | write sheets, formulas, named ranges and check cells |
+| `workbook.py` | write sheets (including the SUMIFS Summary by country), formulas, named ranges and check cells |
 | `recalc.py` | recalculate a workbook with LibreOffice headless |
 | `bench.py` | time each stage |
 | `cli.py` | `callbook fetch / extract / build / check / bench` |
@@ -107,7 +109,7 @@ cancellations were larger than what was left to take back; their excess of
 1,063 units is ignored. Netting lowers total revenue on the Data sheet from
 GBP 17,068,582.72 (gross, before this change) to GBP 16,338,173.31.
 
-The workbook has 25,424 account-month Data rows and 3,154 scored accounts. As of
+The workbook has 25,431 account-month Data rows and 3,154 scored accounts. As of
 2011-12-09, 788 of them are at or above twice their usual gap, with GBP 664,507.49
 of trailing 12-month revenue between them. Customer 12346, second on the list
 when revenue was gross (GBP 77,183.60 from one order of 74,215 units cancelled
@@ -128,22 +130,46 @@ comes from a hash, not from any territory in the data):
 The hash splits accounts evenly but not revenue: Esme Varga's share is high
 mostly because of customer 14156 (GBP 113,371.16, first on the list).
 
+The Summary sheet splits the same numbers by country (41 countries, 25 months,
+1,025 SUMIFS cells). Revenue is by the country on the invoice; the call-list
+columns use each account's main country:
+
+| Country | Revenue, all months (GBP) | Accounts on call list | Overdue | Revenue at risk (GBP) |
+|---|---:|---:|---:|---:|
+| United Kingdom | 13,638,401.14 | 2,889 | 741 | 522,186.61 |
+| EIRE | 567,785.75 | 3 | 2 | 116,945.88 |
+| Netherlands | 545,777.98 | 12 | 6 | 382.58 |
+| Germany | 375,024.33 | 63 | 4 | 1,435.62 |
+| France | 292,779.69 | 51 | 6 | 4,236.41 |
+| Australia | 166,528.50 | 8 | 1 | 0.00 |
+| 35 other countries | 751,875.92 | 128 | 28 | 19,320.39 |
+| **Total** | **16,338,173.31** | **3,154** | **788** | **664,507.49** |
+
+The United Kingdom is 83.5% of revenue. Ireland (EIRE) has only 3 scored
+accounts, but 2 of them are overdue and hold the second-largest revenue at risk.
+Australia's one overdue account has no revenue in the last 12 months. 12
+customers bought from more than one country; 7 customer-months are split
+across two countries, which is why there are 7 more Data rows than before.
+
 `callbook check` recalculates the committed workbook in LibreOffice 26.8 and
-reads the Checks sheet: all 6 checks pass, including Data revenue
-GBP 16,338,173.31 and call-list 12-month revenue GBP 7,033,634.60 equal to the
-SQL totals to the penny, and 0 error values on the call list.
+reads the Checks sheet: all 7 checks pass, including Data revenue and the
+Summary grand total (GBP 16,338,173.31) and call-list 12-month revenue
+(GBP 7,033,634.60) equal to the SQL totals to the penny, and 0 error values on
+the call list. Separately, all 1,025 recalculated Summary revenue cells and all
+41 call-list-by-country rows were compared with DuckDB `GROUP BY` totals on the
+full data and matched to the penny.
 
 `callbook bench --runs 5 --recalc` (Apple M3 Ultra, Python 3.12.14, DuckDB 2.0.1, openpyxl 3.1.5,
 median of 5 runs):
 
 | Stage | Extract (18,905 lines) | Full data (1,067,371 lines) |
 |---|---:|---:|
-| load CSV | 0.036 s | 0.238 s |
-| clean (SQL) | 0.037 s | 0.297 s |
-| cadence (SQL) | 0.012 s | 0.061 s |
-| write .xlsx | 0.027 s | 0.799 s |
-| **build total** | **0.113 s** | **1.396 s** (764,735 raw lines/s) |
-| LibreOffice recalculation | 0.954 s | 1.557 s |
+| load CSV | 0.034 s | 0.228 s |
+| clean (SQL) | 0.037 s | 0.289 s |
+| cadence (SQL) | 0.016 s | 0.078 s |
+| write .xlsx | 0.030 s | 0.918 s |
+| **build total** | **0.118 s** | **1.513 s** (705,519 raw lines/s) |
+| LibreOffice recalculation | 0.888 s | 1.565 s |
 
 Not measured yet: whether the overdue-ratio rule finds non-returning accounts
 better than the 90-day rule. That backtest is the next piece of work
@@ -190,6 +216,8 @@ LibreOffice and requires them.
 - The rule has not been backtested yet, so there is no claim that it beats the
   flat 90-day rule.
 - "No order in a window" is not proof that a customer was lost.
+- Country is what the invoice says. It is the billing country in a UK
+  retailer's records, not a sales territory, and 12 customers have more than one.
 - Account owners are synthetic. A real team would split accounts by territory,
   size or relationship; a hash split balances account counts, not revenue.
 - Formulas are verified in LibreOffice. The workbook uses the `_xlfn.` prefix

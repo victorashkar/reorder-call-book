@@ -14,4 +14,9 @@ All notable changes to this project are listed here.
   made-up names chosen by a hash of the customer ID, under the header
   "Owner (synthetic, not in the source data)". An owner filter cell on the Call
   List shows one owner's overdue count and revenue at risk.
-
+- The Data sheet has a Country column (named range `DataCountry`), the country
+  on the invoice lines; a customer who bought from two countries in one month
+  gets one row per country. A new Summary sheet shows revenue by country and
+  month and the call list by country (accounts, overdue, revenue at risk), all
+  SUMIFS/COUNTIFS formulas. A new Checks row compares the Summary grand total
+  with SQL.

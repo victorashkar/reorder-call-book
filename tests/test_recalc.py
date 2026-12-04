@@ -9,11 +9,11 @@ from openpyxl import load_workbook
 
 from callbook.cadence import score
 from callbook.clean import clean
-from callbook.pipeline import build
+from callbook.pipeline import build, gather_inputs
 from callbook.recalc import recalculate
 from callbook.sqlrun import connect, load_raw_csv
 from callbook.workbook import CALL_FIRST_ROW
-from conftest import EXTRACT_CSV
+from conftest import EXTRACT_CSV, line
 
 pytestmark = pytest.mark.libreoffice
 
@@ -61,9 +61,9 @@ def test_no_cell_holds_an_error_value(book):
 def test_every_check_cell_passes(book):
     _, wb, _ = book
     ws = wb["Checks"]
-    results = [ws.cell(row=r, column=5).value for r in range(4, 10)]
-    assert results == ["PASS"] * 6
-    assert ws["E11"].value == "PASS"
+    results = [ws.cell(row=r, column=5).value for r in range(4, 11)]
+    assert results == ["PASS"] * 7
+    assert ws["E12"].value == "PASS"
 
 
 def test_call_list_formulas_match_sql(book, sql_accounts):
@@ -124,6 +124,8 @@ def test_changing_the_threshold_reflows_the_flags(book, soffice, sql_accounts):
     assert flagged == expected
     assert 0 < len(flagged) < 21  # a higher bar flags fewer accounts than at 2.0
     assert values["Call List"]["C2"].value == len(expected)
+    # The Summary's overdue-by-country table moves with the threshold too.
+    assert summary_tables(values["Summary"])[5][1] == len(expected)
 
 
 def test_lookup_of_an_unknown_id_says_so(book, soffice):
@@ -165,3 +167,134 @@ def test_owner_filter_splits_the_totals(book, soffice):
         risk_sum += ws["F3"].value
     assert count_sum == 21
     assert risk_sum == pytest.approx(all_ws["F2"].value, abs=0.01)
+
+
+def summary_tables(ws):
+    """Read both Summary tables: {(country, month): revenue}, row totals, grand total,
+    and the call-list table {country: (accounts, overdue, revenue_12m, at_risk)}."""
+    from callbook.workbook import SUMMARY_HEADER_ROW
+
+    top = SUMMARY_HEADER_ROW
+    months = {}
+    for c in range(3, ws.max_column + 1):
+        v = ws.cell(row=top, column=c).value
+        if v is None:
+            break
+        months[c] = v.date()
+    cells, row_totals = {}, {}
+    r = top + 1
+    while ws.cell(row=r, column=1).value != "All countries":
+        country = ws.cell(row=r, column=1).value
+        row_totals[country] = ws.cell(row=r, column=2).value
+        for c, m in months.items():
+            cells[(country, m)] = ws.cell(row=r, column=c).value
+        r += 1
+    grand = ws.cell(row=r, column=2).value
+    month_totals = {m: ws.cell(row=r, column=c).value for c, m in months.items()}
+    while ws.cell(row=r, column=1).value != "Country":
+        r += 1
+    call = {}
+    r += 1
+    while ws.cell(row=r, column=1).value != "All countries":
+        call[ws.cell(row=r, column=1).value] = tuple(ws.cell(row=r, column=c).value for c in range(2, 6))
+        r += 1
+    call_total = tuple(ws.cell(row=r, column=c).value for c in range(2, 6))
+    return cells, row_totals, month_totals, grand, call, call_total
+
+
+@pytest.fixture(scope="module")
+def sql_by_country():
+    """Independent DuckDB GROUP BY totals, straight from the clean lines and the cadence table."""
+    con = connect()
+    load_raw_csv(con, EXTRACT_CSV)
+    clean(con)
+    as_of = score(con)
+    by_month = {(c, m): float(v) for c, m, v in con.execute(
+        "SELECT country, CAST(date_trunc('month', order_date) AS DATE), sum(revenue) "
+        "FROM clean_lines WHERE order_date <= ? GROUP BY 1, 2", [as_of]).fetchall()}
+    call = {c: (n, int(o), float(r12), float(risk)) for c, n, o, r12, risk in con.execute(
+        "SELECT country, count(*), count(*) FILTER (WHERE overdue_ratio >= 2.0), sum(revenue_12m), "
+        "coalesce(sum(revenue_12m) FILTER (WHERE overdue_ratio >= 2.0), 0) "
+        "FROM account_cadence WHERE scorable GROUP BY country").fetchall()}
+    return by_month, call
+
+
+def test_summary_revenue_by_country_and_month_matches_duckdb(book, sql_by_country):
+    _, wb, _ = book
+    cells, row_totals, month_totals, grand, _, _ = summary_tables(wb["Summary"])
+    by_month, _ = sql_by_country
+    assert len(row_totals) == 8  # countries in the extract
+    assert len({m for _, m in cells}) == 25  # Dec 2009 to Dec 2011
+    for key, value in cells.items():
+        assert value == pytest.approx(round(by_month.get(key, 0.0), 2), abs=0.005), key
+    for country, total in row_totals.items():
+        exp = sum(v for (c, _), v in by_month.items() if c == country)
+        assert total == pytest.approx(round(exp, 2), abs=0.005), country
+    for month, total in month_totals.items():
+        exp = sum(v for (_, m), v in by_month.items() if m == month)
+        assert total == pytest.approx(round(exp, 2), abs=0.005), month
+    assert grand == pytest.approx(round(sum(by_month.values()), 2), abs=0.005)
+    assert wb["Checks"]["A7"].value.startswith("Summary sheet grand total")
+    assert wb["Checks"]["B7"].value == pytest.approx(grand, abs=0.005)
+
+
+def test_summary_overdue_by_country_matches_duckdb(book, sql_by_country):
+    _, wb, _ = book
+    _, _, _, _, call, call_total = summary_tables(wb["Summary"])
+    _, sql_call = sql_by_country
+    for country, (n, overdue, rev12, risk) in call.items():
+        exp = sql_call.get(country, (0, 0, 0.0, 0.0))
+        assert (n, overdue) == exp[:2], country
+        assert rev12 == pytest.approx(round(exp[2], 2), abs=0.005), country
+        assert risk == pytest.approx(round(exp[3], 2), abs=0.005), country
+    assert set(sql_call) <= set(call)  # every call-list country has a Summary row
+    ws = wb["Call List"]
+    assert call_total[0] == 80
+    assert call_total[1] == ws["C2"].value == 21
+    assert call_total[3] == pytest.approx(ws["F2"].value, abs=0.005)
+
+
+def test_summary_by_hand_on_synthetic_orders(raw_con, tmp_path, soffice):
+    """Synthetic orders small enough to add up by hand.
+
+    Customer 31 (France): 2 x 10.00 on 2011-01-10, 1 x 10.00 on 2011-01-25,
+    3 x 10.00 on 2011-03-05. Customer 32: 4 x 2.50 from Germany on 2011-01-15,
+    then 1 x 2.50 from Belgium on 2011-03-20 and 2011-03-28. No orders in February.
+
+        Country   Jan 2011  Feb 2011  Mar 2011  Total
+        France       30.00      0.00     30.00  60.00
+        Germany      10.00      0.00      0.00  10.00
+        Belgium       0.00      0.00      5.00   5.00
+        All          40.00      0.00     35.00  75.00
+
+    As of 2011-04-30 customer 31 has gaps 15 and 39 days (median 27) and 56 days
+    since its last order: ratio 2.07, OVERDUE, GBP 60.00 at risk. Customer 32 has
+    gaps 64 and 8 (median 36), 33 days since: ratio 0.92, not overdue. Its main
+    country is Belgium (2 lines) over Germany (1 line).
+    """
+    from callbook.workbook import write_book
+
+    con = raw_con([
+        line("6001", "22423", 2, "2011-01-10 09:00:00", 10.0, "31", country="France"),
+        line("6002", "22423", 1, "2011-01-25 09:00:00", 10.0, "31", country="France"),
+        line("6003", "22423", 3, "2011-03-05 09:00:00", 10.0, "31", country="France"),
+        line("6004", "22424", 4, "2011-01-15 09:00:00", 2.5, "32", country="Germany"),
+        line("6005", "22424", 1, "2011-03-20 09:00:00", 2.5, "32", country="Belgium"),
+        line("6006", "22424", 1, "2011-03-28 09:00:00", 2.5, "32", country="Belgium"),
+    ])
+    report = clean(con)
+    inputs = gather_inputs(con, score(con, as_of=dt.date(2011, 4, 30)), report)
+    path = write_book(inputs, tmp_path / "hand.xlsx")
+    wb = load_workbook(recalculate(path, tmp_path / "out", soffice), data_only=True)
+    cells, row_totals, month_totals, grand, call, call_total = summary_tables(wb["Summary"])
+    jan, feb, mar = dt.date(2011, 1, 1), dt.date(2011, 2, 1), dt.date(2011, 3, 1)
+    assert list(row_totals) == ["France", "Germany", "Belgium"]
+    assert row_totals == {"France": 60.0, "Germany": 10.0, "Belgium": 5.0}
+    assert [cells[("France", m)] for m in (jan, feb, mar)] == [30.0, 0.0, 30.0]
+    assert [cells[("Belgium", m)] for m in (jan, feb, mar)] == [0.0, 0.0, 5.0]
+    assert month_totals == {jan: 40.0, feb: 0.0, mar: 35.0}
+    assert grand == 75.0
+    assert call == {"France": (1, 1, 60.0, 60.0), "Germany": (0, 0, 0.0, 0.0),
+                    "Belgium": (1, 0, 15.0, 0.0)}
+    assert call_total == (2, 1, 75.0, 60.0)
+    assert wb["Checks"]["E12"].value == "PASS"

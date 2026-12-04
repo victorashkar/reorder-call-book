@@ -27,7 +27,8 @@ def _ref(wb, name):
 
 def test_sheets_in_order(built):
     _, wb = built
-    assert wb.sheetnames == ["Notes", "Assumptions", "Call List", "Account Lookup", "Data", "Checks"]
+    assert wb.sheetnames == ["Notes", "Assumptions", "Call List", "Account Lookup", "Summary", "Data",
+                            "Checks"]
     assert wb.active.title == "Call List"
 
 
@@ -98,11 +99,72 @@ def test_call_order_puts_overdue_first_by_revenue(raw_con):
 def test_write_book_handles_a_minimal_synthetic_input(tmp_path):
     inputs = BookInputs(
         as_of=dt.date(2011, 4, 1),
-        months=[AccountMonth(1, dt.date(2011, 1, 1), 2, 10.0)],
+        months=[AccountMonth(1, dt.date(2011, 1, 1), 2, 10.0, "Synthetic")],
         accounts=[Account(1, "Synthetic", 3, dt.date(2011, 1, 20), 9.5)],
         expected={"revenue_total": 10.0, "account_months": 1, "order_days": 2,
-                  "scorable_accounts": 1, "scorable_revenue_12m": 10.0},
+                  "scorable_accounts": 1, "scorable_revenue_12m": 10.0,
+                  "summary_revenue_total": 10.0},
     )
     wb = load_workbook(write_book(inputs, tmp_path / "mini.xlsx"))
     assert wb["Call List"]["B5"].value == 1
     assert _ref(wb, "CallCustomer") == ("Call List", "$B$5:$B$5")
+
+
+def test_data_sheet_has_country_and_a_named_range(built):
+    result, wb = built
+    n = len(result.inputs.months)
+    assert _ref(wb, "DataCountry") == ("Data", f"$E$2:$E${n + 1}")
+    ws = wb["Data"]
+    assert ws["E1"].value == "Country"
+    assert {ws.cell(row=r, column=5).value for r in range(2, n + 2)} == {
+        m.country for m in result.inputs.months}
+
+
+def test_summary_cells_are_sumifs_over_named_ranges(built):
+    from callbook.workbook import SUMMARY_HEADER_ROW
+
+    _, wb = built
+    ws = wb["Summary"]
+    r = SUMMARY_HEADER_ROW + 1
+    assert ws[f"A{r}"].value == "United Kingdom"  # largest market in the extract
+    assert ws[f"C{r}"].value == f"=SUMIFS(DataRevenue,DataCountry,$A{r},DataMonth,C${SUMMARY_HEADER_ROW})"
+    assert _ref(wb, "SummaryRevenueTotal")[0] == "Summary"
+    formulas = [c.value for row in ws.iter_rows(min_row=r) for c in row
+                if isinstance(c.value, str) and c.value.startswith("=")]
+    assert any(f.startswith('=COUNTIFS(CallCountry,') and '"OVERDUE"' in f for f in formulas)
+    assert any(f.startswith("=SUMIFS(CallAtRisk,CallCountry,") for f in formulas)
+
+
+def test_summary_labels_by_hand():
+    """Synthetic rows: countries ordered by revenue, months filled in where none were sold."""
+    from callbook.workbook import summary_countries, summary_months
+
+    months = [
+        AccountMonth(1, dt.date(2010, 11, 1), 1, 30.0, "France"),
+        AccountMonth(2, dt.date(2011, 2, 1), 1, 50.0, "Germany"),
+        AccountMonth(3, dt.date(2010, 12, 1), 2, 25.0, "France"),
+        AccountMonth(4, dt.date(2011, 1, 1), 1, 55.0, "EIRE"),
+    ]
+    # France 30 + 25 = 55 ties EIRE 55 (alphabetical: EIRE first); Germany 50.
+    assert summary_countries(months) == ["EIRE", "France", "Germany"]
+    assert summary_months(months) == [dt.date(2010, 11, 1), dt.date(2010, 12, 1),
+                                      dt.date(2011, 1, 1), dt.date(2011, 2, 1)]
+
+
+def test_an_account_buying_from_two_countries_in_a_month_gets_two_rows(raw_con):
+    """Synthetic: customer 21 orders from France then Belgium in March 2011."""
+    con = raw_con([
+        line("5001", "22423", 2, "2011-03-02 10:00:00", 10.0, "21", country="France"),
+        line("5002", "22423", 1, "2011-03-20 10:00:00", 10.0, "21", country="Belgium"),
+        line("5003", "22423", 3, "2011-04-05 10:00:00", 10.0, "21", country="France"),
+    ])
+    report = clean(con)
+    as_of = score(con, as_of=dt.date(2011, 4, 30))
+    inputs = gather_inputs(con, as_of, report)
+    got = [(m.month_start.isoformat(), m.country, m.order_days, m.revenue) for m in inputs.months]
+    assert got == [("2011-03-01", "Belgium", 1, 10.0),
+                   ("2011-03-01", "France", 1, 20.0),
+                   ("2011-04-01", "France", 1, 30.0)]
+    assert inputs.expected["summary_revenue_total"] == inputs.expected["revenue_total"] == 60.0
+    assert inputs.expected["order_days"] == 3
+    assert [a.country for a in inputs.accounts] == ["France"]  # main country: 2 of 3 lines

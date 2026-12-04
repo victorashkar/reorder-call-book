@@ -1,7 +1,7 @@
 """Write the call book .xlsx: live formulas, named ranges and check cells.
 
 Python only writes inputs (the Data rows, each account's last order date and
-usual gap) and formulas. Everything a reader acts on (days since last order,
+usual gap, the row and column labels of the Summary) and formulas. Everything a reader acts on (days since last order,
 overdue ratio, flag, trailing revenue, lookups, checks) is an Excel formula, so
 changing the threshold or the as-of date in Excel changes the answer.
 """
@@ -38,6 +38,7 @@ class AccountMonth:
     month_start: dt.date
     order_days: int
     revenue: float
+    country: str  # as on the invoice lines
 
 
 @dataclass(frozen=True)
@@ -91,6 +92,9 @@ def _notes_sheet(wb: Workbook, inputs: BookInputs) -> None:
         (OWNER_LABEL, f"The source has no sales reps. Each account is given one of {len(OWNERS)} "
                       "made-up names by a hash of its customer ID, so it keeps the same owner on "
                       "every build. Use it to split the call list, not as a fact about the customer."),
+        ("Country", "Data and the top of Summary use the country on the invoice lines, so revenue "
+                    "counts in the market it was billed to. The Call List and the bottom of Summary "
+                    "use each account's main country (the one on most of its lines)."),
         *inputs.notes,
     ]
     for i, (k, v) in enumerate(rows, start=3):
@@ -128,16 +132,18 @@ def _assumptions_sheet(wb: Workbook, inputs: BookInputs) -> None:
 
 def _data_sheet(wb: Workbook, inputs: BookInputs) -> int:
     ws = wb.create_sheet("Data")
-    _header(ws, 1, ["Customer ID", "Month", "Order days", "Revenue (GBP)"], [13, 12, 11, 15])
+    _header(ws, 1, ["Customer ID", "Month", "Order days", "Revenue (GBP)", "Country"],
+            [13, 12, 11, 15, 20])
     for r, m in enumerate(inputs.months, start=2):
         ws.cell(row=r, column=1, value=m.customer_id)
         ws.cell(row=r, column=2, value=m.month_start).number_format = DATE_FMT
         ws.cell(row=r, column=3, value=m.order_days)
         ws.cell(row=r, column=4, value=m.revenue).number_format = MONEY_FMT
+        ws.cell(row=r, column=5, value=m.country)
     last = len(inputs.months) + 1
     ws.freeze_panes = "A2"
     for name, col in [("DataCustomer", "A"), ("DataMonth", "B"),
-                      ("DataOrderDays", "C"), ("DataRevenue", "D")]:
+                      ("DataOrderDays", "C"), ("DataRevenue", "D"), ("DataCountry", "E")]:
         _name(wb, name, ws.title, f"${col}$2:${col}${last}")
     return last
 
@@ -254,6 +260,104 @@ def _lookup_sheet(wb: Workbook, inputs: BookInputs, call_last: int) -> None:
         cell.number_format = fmt
 
 
+SUMMARY_HEADER_ROW = 5  # revenue by country and month; countries start on the next row
+
+
+def summary_countries(months: list[AccountMonth]) -> list[str]:
+    """Countries in the Data rows, largest total revenue first (ties: alphabetical)."""
+    totals: dict[str, float] = {}
+    for m in months:
+        totals[m.country] = totals.get(m.country, 0.0) + m.revenue
+    return sorted(totals, key=lambda c: (-round(totals[c], 2), c))
+
+
+def summary_months(months: list[AccountMonth]) -> list[dt.date]:
+    """Every calendar month from the first to the last Data month, gaps included."""
+    if not months:
+        return []
+    first = min(m.month_start for m in months)
+    last = max(m.month_start for m in months)
+    out, y, mo = [], first.year, first.month
+    while (y, mo) <= (last.year, last.month):
+        out.append(dt.date(y, mo, 1))
+        y, mo = (y + 1, 1) if mo == 12 else (y, mo + 1)
+    return out
+
+
+def _summary_sheet(wb: Workbook, inputs: BookInputs) -> None:
+    """Totals by market. Python writes only the labels; every number is SUMIFS/COUNTIFS."""
+    ws = wb.create_sheet("Summary")
+    ws["A1"] = "Summary: revenue by country"
+    ws["A1"].font = TITLE_FONT
+    ws["A2"] = ("Every number is a SUMIFS or COUNTIFS over the Data and Call List named ranges. "
+                "The Checks sheet compares the grand total with SQL.")
+    countries = summary_countries(inputs.months)
+    months = summary_months(inputs.months)
+    n = len(countries)
+
+    # Part 1: revenue by country (rows) and month (columns), from the Data sheet.
+    top = SUMMARY_HEADER_ROW
+    ws.cell(row=top - 1, column=1, value="Revenue by country and month (GBP), "
+                                         "country as on the invoice lines").font = Font(bold=True)
+    _header(ws, top, ["Country", "Total"], [24, 16])
+    month_col0 = 3
+    for j, month in enumerate(months):
+        col = month_col0 + j
+        cell = ws.cell(row=top, column=col, value=month)
+        cell.number_format = "mmm yyyy"
+        cell.font = HEADER_FONT
+        cell.fill = HEADER_FILL
+        ws.column_dimensions[get_column_letter(col)].width = 12
+    last_col = get_column_letter(month_col0 + len(months) - 1) if months else "B"
+    first_row, last_row = top + 1, top + n
+    for i, country in enumerate(countries):
+        r = first_row + i
+        ws.cell(row=r, column=1, value=country)
+        ws.cell(row=r, column=2, value=f"=SUM(C{r}:{last_col}{r})").number_format = MONEY_FMT
+        for j in range(len(months)):
+            col = get_column_letter(month_col0 + j)
+            ws[f"{col}{r}"] = f"=SUMIFS(DataRevenue,DataCountry,$A{r},DataMonth,{col}${top})"
+            ws[f"{col}{r}"].number_format = MONEY_FMT
+    total_row = last_row + 1
+    ws.cell(row=total_row, column=1, value="All countries").font = Font(bold=True)
+    for col in range(2, month_col0 + len(months)):
+        letter = get_column_letter(col)
+        cell = ws.cell(row=total_row, column=col, value=f"=SUM({letter}{first_row}:{letter}{last_row})")
+        cell.number_format = MONEY_FMT
+        cell.font = Font(bold=True)
+    _name(wb, "SummaryRevenueTotal", ws.title, f"$B${total_row}")
+
+    # Part 2: the call list by each account's main country. Moves with the threshold.
+    head = total_row + 3
+    ws.cell(row=head - 1, column=1, value="Call list by country, account's main country "
+                                          "(changes with the overdue threshold)").font = Font(bold=True)
+    labels = ["Country", "Accounts on call list", "Overdue accounts",
+              "Revenue last 12 months (GBP)", "Revenue at risk (GBP)"]
+    for col, label in enumerate(labels, start=1):
+        cell = ws.cell(row=head, column=col, value=label)
+        cell.font = HEADER_FONT
+        cell.fill = HEADER_FILL
+        cell.alignment = Alignment(wrap_text=True, vertical="center")
+    ws.row_dimensions[head].height = 45
+    for i, country in enumerate(countries):
+        r = head + 1 + i
+        ws.cell(row=r, column=1, value=country)
+        ws.cell(row=r, column=2, value=f"=COUNTIFS(CallCountry,$A{r})")
+        ws.cell(row=r, column=3, value=f'=COUNTIFS(CallCountry,$A{r},CallFlag,"OVERDUE")')
+        ws.cell(row=r, column=4, value=f"=SUMIFS(CallRevenue12m,CallCountry,$A{r})").number_format = MONEY_FMT
+        ws.cell(row=r, column=5, value=f"=SUMIFS(CallAtRisk,CallCountry,$A{r})").number_format = MONEY_FMT
+    call_total = head + n + 1
+    ws.cell(row=call_total, column=1, value="All countries").font = Font(bold=True)
+    for col in range(2, 6):
+        letter = get_column_letter(col)
+        cell = ws.cell(row=call_total, column=col, value=f"=SUM({letter}{head + 1}:{letter}{head + n})")
+        cell.font = Font(bold=True)
+        if col >= 4:
+            cell.number_format = MONEY_FMT
+    _name(wb, "SummaryAtRiskTotal", ws.title, f"$E${call_total}")
+    ws.freeze_panes = f"B{first_row}"
+
+
 def _checks_sheet(wb: Workbook, inputs: BookInputs, call_last: int) -> None:
     ws = wb.create_sheet("Checks")
     ws["A1"] = "Checks: workbook totals against the SQL pipeline"
@@ -264,6 +368,8 @@ def _checks_sheet(wb: Workbook, inputs: BookInputs, call_last: int) -> None:
         ("Data sheet revenue total (GBP)", "=SUM(DataRevenue)", e["revenue_total"], MONEY_FMT),
         ("Data sheet account-month rows", "=COUNTA(DataCustomer)", e["account_months"], "0"),
         ("Data sheet order days", "=SUM(DataOrderDays)", e["order_days"], "0"),
+        ("Summary sheet grand total revenue (GBP)", "=SummaryRevenueTotal",
+         e["summary_revenue_total"], MONEY_FMT),
         ("Accounts on call list", "=COUNTA(CallCustomer)", e["scorable_accounts"], "0"),
         ("Call list revenue last 12 months (GBP)", "=SUM(CallRevenue12m)", e["scorable_revenue_12m"], MONEY_FMT),
         ("Error values on call list", f"=SUMPRODUCT(--ISERROR('Call List'!A{CALL_FIRST_ROW}:{CALL_LAST_COL}{call_last}))", 0, "0"),
@@ -288,6 +394,7 @@ def write_book(inputs: BookInputs, path: Path) -> Path:
     _assumptions_sheet(wb, inputs)
     call_last = _call_list_sheet(wb, inputs)
     _lookup_sheet(wb, inputs, call_last)
+    _summary_sheet(wb, inputs)
     _data_sheet(wb, inputs)
     _checks_sheet(wb, inputs, call_last)
     # Open on the call list.

@@ -124,14 +124,58 @@ same-day reorder cannot create a gap of 0 days.
 | Assumptions | As-of date and overdue threshold (yellow cells you can change) | Named ranges `AsOfDate`, `OverdueThreshold`, `WindowStart` (an `EDATE` formula) |
 | Call List | One row per scored account, overdue accounts first by revenue, with a synthetic owner | Live formulas: `=AsOfDate-E5`, `=G5/F5`, `=IF(H5>=OverdueThreshold,"OVERDUE","")`, `SUMIFS` over the Data sheet, `COUNTIF` and `SUM` totals; an owner filter (drop-down) with `COUNTIFS` and `SUMIFS` per owner; AutoFilter on every column |
 | Account Lookup | Type a customer ID, see its row, including its synthetic owner | `XLOOKUP` on the call list, `SUMIFS` on Data |
-| Data | One row per customer per month: order days and revenue | Named ranges `DataCustomer`, `DataMonth`, `DataOrderDays`, `DataRevenue` |
+| Summary | Revenue by country and month; the call list by country (accounts, overdue, revenue at risk) | `SUMIFS` and `COUNTIFS` over named ranges; grand total named `SummaryRevenueTotal` |
+| Data | One row per customer per month per country: order days and revenue | Named ranges `DataCustomer`, `DataMonth`, `DataOrderDays`, `DataRevenue`, `DataCountry` |
 | Checks | Workbook totals compared with the SQL pipeline | `PASS` only if they agree to the penny |
 
 Python writes only the inputs (the monthly Data rows, each account's last order
-date and usual gap). Everything a reader acts on is a formula, so changing the
+date and usual gap, and the country and month labels on the Summary). Everything a reader acts on is a formula, so changing the
 threshold to 3.0 in Excel immediately changes which accounts say OVERDUE and the
 revenue-at-risk total. The tests do exactly that in LibreOffice and check the
 result.
+
+## Totals by market (the Summary sheet)
+
+A recurring sales report starts with "how much did we sell, where, and when".
+The Summary sheet answers it with one formula per cell. For France in March
+2011 the cell is
+
+    =SUMIFS(DataRevenue, DataCountry, "France", DataMonth, 2011-03-01)
+
+which reads: add up the Revenue column of the Data sheet on every row whose
+country is France and whose month is March 2011. Each row of the table ends in
+a total for the country, each column in a total for the month, and the bottom
+right cell is the grand total. The Checks sheet compares that grand total with
+the same total worked out in SQL straight from the cleaned order lines, so a
+country left off the Summary, or a row counted twice, turns the check to FAIL.
+
+The country on the Data sheet is the country printed on the invoice lines, so
+revenue counts in the market it was billed to. Twelve customers in the full data
+bought from more than one country; in 7 customer-months that happened within the
+same month, and those customer-months get one Data row per country. No customer
+has two countries on the same day.
+
+The lower table is the call list by country: accounts on the list, how many are
+OVERDUE and their revenue at risk, using `COUNTIFS(CallCountry, "France",
+CallFlag, "OVERDUE")` and `SUMIFS(CallAtRisk, CallCountry, "France")`. The call
+list gives each account one country (the one on most of its lines), so this
+table uses that. It moves when the threshold changes, like the rest of the call
+list.
+
+A small example worked by hand (synthetic, and a test checks it): customer A in
+France orders GBP 20 and GBP 10 in January and GBP 30 in March. Customer B orders
+GBP 10 from Germany in January and two GBP 2.50 orders from Belgium in March.
+
+| Country | Jan | Feb | Mar | Total |
+|---|---:|---:|---:|---:|
+| France | 30.00 | 0.00 | 30.00 | 60.00 |
+| Germany | 10.00 | 0.00 | 0.00 | 10.00 |
+| Belgium | 0.00 | 0.00 | 5.00 | 5.00 |
+| All countries | 40.00 | 0.00 | 35.00 | 75.00 |
+
+February has no orders but still gets a column, so a quiet month shows as 0
+instead of disappearing. On the call-list table customer B counts under
+Belgium, its main country (two lines against one from Germany).
 
 ## Account owners (synthetic)
 
