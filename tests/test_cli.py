@@ -51,3 +51,14 @@ def test_committed_artifact_checks_pass(soffice, capsys):
     assert main(["check", str(ARTIFACT)]) == 0
     text = capsys.readouterr().out
     assert text.count("PASS") == 7 and "FAIL" not in text
+
+
+def test_bench_reports_every_stage(capsys):
+    from callbook.bench import STAGES, bench
+
+    r = bench(EXTRACT_CSV, runs=1)
+    assert r["raw_lines"] == 18905
+    assert set(STAGES) <= set(r["median_seconds"])
+    assert r["build_seconds"] == pytest.approx(sum(r["median_seconds"][s] for s in STAGES))
+    assert main(["bench", "--source", str(EXTRACT_CSV), "--runs", "1"]) == 0
+    assert "build total" in capsys.readouterr().out

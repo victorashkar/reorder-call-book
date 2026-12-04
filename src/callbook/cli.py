@@ -1,4 +1,4 @@
-"""Command line: callbook fetch | extract | build | check."""
+"""Command line: callbook fetch | extract | build | check | bench."""
 
 from __future__ import annotations
 
@@ -103,6 +103,15 @@ def cmd_check(args) -> int:
     return 1 if failed else 0
 
 
+def cmd_bench(args) -> int:
+    from .bench import bench, format_result
+
+    sources = [Path(s) for s in args.source] or [EXTRACT_CSV] + ([RAW_CSV] if RAW_CSV.exists() else [])
+    for source in sources:
+        print(format_result(bench(source, runs=args.runs, recalc=args.recalc)))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="callbook", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -128,6 +137,13 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("check", help="recalculate a workbook in LibreOffice and print its Checks sheet")
     p.add_argument("workbook", nargs="?", default=str(ARTIFACT))
     p.set_defaults(func=cmd_check)
+
+    p = sub.add_parser("bench", help="time each build stage (median of several runs)")
+    p.add_argument("--source", action="append", default=[],
+                   help="raw CSV to time (repeatable; default: extract, plus full data if fetched)")
+    p.add_argument("--runs", type=int, default=3)
+    p.add_argument("--recalc", action="store_true", help="also time the LibreOffice recalculation")
+    p.set_defaults(func=cmd_bench)
 
     args = parser.parse_args(argv)
     return args.func(args)
