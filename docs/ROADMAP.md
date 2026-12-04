@@ -9,7 +9,7 @@ The rest of `docs/DESIGN.md` is built one pull request at a time, in this order:
 
 1. Net cancellations against the orders they reverse (fixes gross revenue, e.g. customer 12346). Done.
 2. Synthetic account-owner column, labelled as synthetic on every sheet that shows it. Done.
-3. Country on the Data sheet and a Summary sheet built with SUMIFS.
+3. Country on the Data sheet and a Summary sheet built with SUMIFS. Done.
 4. Native, refreshable Excel pivot table of revenue by country and month (pivot cache and table parts).
 5. Native charts: monthly revenue and overdue revenue by country.
 6. Backtest over rolling month-end cutoffs with no future data, with a leakage test.

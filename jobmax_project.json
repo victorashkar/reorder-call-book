@@ -15,7 +15,7 @@
     "pivot tables (native pivot table is the next planned milestone, not built yet)"
   ],
   "bullets": [
-    "Built an Excel sales call book from 1.07M order lines; DuckDB SQL nets 16,002 cancellations against earlier orders"
+    "Built an Excel sales call book from 1.07M order lines; a SUMIFS Summary of 41 countries ties to DuckDB to the penny"
   ],
   "summary": {
     "what": "A Python package that turns the public UCI Online Retail II order lines into an Excel call book: accounts that have gone quiet for longer than their own usual gap between orders, ranked by trailing 12-month revenue at risk.",
