@@ -14,15 +14,22 @@ FROM clean_lines
 WHERE order_date <= {as_of}
 GROUP BY customer_id, order_date;
 
--- One row per account per calendar month: the Data sheet of the workbook.
+-- One row per account per calendar month per country: the Data sheet of the
+-- workbook. Country is the one on the invoice lines, so revenue is reported in
+-- the market it was billed to. A few accounts bought from two countries in the
+-- same month and get one row for each; no account has two countries on the same
+-- day, so the order days still add up to the order_days table (a Checks row
+-- would show it if that ever changed).
 CREATE OR REPLACE TABLE account_months AS
 SELECT
     customer_id,
     CAST(date_trunc('month', order_date) AS DATE)   AS month_start,
-    count(*)                                        AS order_days,
+    country,
+    count(DISTINCT order_date)                      AS order_days,
     sum(revenue)                                    AS revenue
-FROM order_days
-GROUP BY customer_id, month_start;
+FROM clean_lines
+WHERE order_date <= {as_of}
+GROUP BY customer_id, month_start, country;
 
 CREATE OR REPLACE TABLE account_cadence AS
 WITH gaps AS (
