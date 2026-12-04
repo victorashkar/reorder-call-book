@@ -1,0 +1,30 @@
+{
+  "workbook": "reorder-call-book.xlsx",
+  "callbook_version": "0.1.0",
+  "source_csv": "online_retail_ii.csv",
+  "source_csv_sha256": "a9dc3bd425363a9873a95e04f781de2402be98f4e280d20e15d651597773ac13",
+  "as_of": "2011-12-09",
+  "threshold": 2.0,
+  "min_orders": 3,
+  "raw_lines": 1067371,
+  "kept_lines": 776596,
+  "excluded": {
+    "unparseable": 0,
+    "sheet_overlap": 22523,
+    "missing_customer_id": 235287,
+    "cancellation": 18446,
+    "non_product_code": 2848,
+    "non_positive_quantity": 0,
+    "non_positive_price": 61,
+    "duplicate_line": 11610
+  },
+  "account_months": 25503,
+  "call_list_accounts": 3169,
+  "expected_totals": {
+    "revenue_total": 17068582.72,
+    "account_months": 25503,
+    "order_days": 32878,
+    "scorable_accounts": 3169,
+    "scorable_revenue_12m": 7271317.67
+  }
+}

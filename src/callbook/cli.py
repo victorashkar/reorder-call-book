@@ -1,0 +1,137 @@
+"""Command line: callbook fetch | extract | build | check."""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from . import __version__
+from .cadence import DEFAULT_MIN_ORDERS
+from .workbook import DEFAULT_THRESHOLD
+
+RAW_DIR = Path("data/raw")
+RAW_CSV = RAW_DIR / "online_retail_ii.csv"
+EXTRACT_CSV = Path("data/extract/online_retail_ii_extract.csv")
+ARTIFACT = Path("artifacts/reorder-call-book.xlsx")
+
+
+def cmd_fetch(args) -> int:
+    from .fetch import fetch
+
+    manifest = fetch(Path(args.raw_dir))
+    print(json.dumps(manifest, indent=2))
+    return 0
+
+
+def cmd_extract(args) -> int:
+    from .extract import make_extract
+
+    print(json.dumps(make_extract(Path(args.source), Path(args.out))))
+    return 0
+
+
+def cmd_build(args) -> int:
+    from .pipeline import build
+
+    source = Path(args.source) if args.source else (RAW_CSV if RAW_CSV.exists() else EXTRACT_CSV)
+    as_of = dt.date.fromisoformat(args.as_of) if args.as_of else None
+    started = time.perf_counter()
+    result = build(source, Path(args.out), as_of=as_of, threshold=args.threshold,
+                   min_orders=args.min_orders)
+    seconds = time.perf_counter() - started
+    rep = result.clean_report
+    print(f"source        {source}")
+    print(f"as of         {result.as_of}")
+    print(f"raw lines     {rep.raw_rows:,}")
+    for reason, n in rep.excluded.items():
+        print(f"  excluded    {reason:<22} {n:>9,}")
+    print(f"kept lines    {rep.kept_rows:,}  (reconciles: {rep.reconciles})")
+    print(f"data rows     {len(result.inputs.months):,} account-months")
+    print(f"call list     {len(result.inputs.accounts):,} scorable accounts")
+    print(f"wrote         {result.path}  in {seconds:.2f} s")
+    _write_build_record(result, source)
+    return 0
+
+
+def _write_build_record(result, source: Path) -> None:
+    """Record what the workbook was built from, next to it, so the artifact can be traced."""
+    from .fetch import sha256_of
+
+    rep = result.clean_report
+    record = {
+        "workbook": result.path.name,
+        "callbook_version": __version__,
+        "source_csv": source.name,
+        "source_csv_sha256": sha256_of(source),
+        "as_of": result.as_of.isoformat(),
+        "threshold": result.inputs.threshold,
+        "min_orders": result.inputs.min_orders,
+        "raw_lines": rep.raw_rows,
+        "kept_lines": rep.kept_rows,
+        "excluded": rep.excluded,
+        "account_months": len(result.inputs.months),
+        "call_list_accounts": len(result.inputs.accounts),
+        "expected_totals": result.inputs.expected,
+    }
+    out = result.path.with_name(result.path.stem + ".build.json")
+    out.write_text(json.dumps(record, indent=2) + "\n")
+
+
+def cmd_check(args) -> int:
+    from openpyxl import load_workbook
+
+    from .recalc import recalculate
+
+    path = Path(args.workbook)
+    with tempfile.TemporaryDirectory() as tmp:
+        values = load_workbook(recalculate(path, Path(tmp)), data_only=True)
+    ws = values["Checks"]
+    failed = 0
+    for row in ws.iter_rows(min_row=4, values_only=True):
+        label, book, expected, _, result = (list(row) + [None] * 5)[:5]
+        if label is None:
+            continue
+        shown = "" if book is None else book
+        print(f"{result or '':<5} {label:<42} {shown!s:>14} {'' if expected is None else expected!s:>14}")
+        if label != "All checks" and result != "PASS":
+            failed += 1
+    return 1 if failed else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="callbook", description=__doc__)
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("fetch", help="download Online Retail II and flatten it to CSV")
+    p.add_argument("--raw-dir", default=str(RAW_DIR))
+    p.set_defaults(func=cmd_fetch)
+
+    p = sub.add_parser("extract", help="cut the small committed extract from the full CSV")
+    p.add_argument("--source", default=str(RAW_CSV))
+    p.add_argument("--out", default=str(EXTRACT_CSV))
+    p.set_defaults(func=cmd_extract)
+
+    p = sub.add_parser("build", help="clean, score and write the call book .xlsx")
+    p.add_argument("--source", help="raw CSV (default: full data if fetched, else the extract)")
+    p.add_argument("--out", default=str(ARTIFACT))
+    p.add_argument("--as-of", help="cutoff date YYYY-MM-DD (default: latest order date)")
+    p.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD)
+    p.add_argument("--min-orders", type=int, default=DEFAULT_MIN_ORDERS)
+    p.set_defaults(func=cmd_build)
+
+    p = sub.add_parser("check", help="recalculate a workbook in LibreOffice and print its Checks sheet")
+    p.add_argument("workbook", nargs="?", default=str(ARTIFACT))
+    p.set_defaults(func=cmd_check)
+
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

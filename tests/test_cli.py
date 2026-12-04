@@ -1,0 +1,53 @@
+"""The command line on the committed extract, and the committed artifact itself."""
+
+import json
+from pathlib import Path
+
+import pytest
+from openpyxl import load_workbook
+
+from callbook.cli import main
+from conftest import EXTRACT_CSV, REPO
+
+ARTIFACT = REPO / "artifacts" / "reorder-call-book.xlsx"
+
+
+def test_build_command_writes_book_and_record(tmp_path, capsys):
+    out = tmp_path / "book.xlsx"
+    assert main(["build", "--source", str(EXTRACT_CSV), "--out", str(out)]) == 0
+    text = capsys.readouterr().out
+    assert "raw lines     18,905" in text
+    assert "reconciles: True" in text
+    record = json.loads((tmp_path / "book.build.json").read_text())
+    assert record["as_of"] == "2011-12-08"
+    assert record["kept_lines"] + sum(record["excluded"].values()) == record["raw_lines"] == 18905
+    assert record["call_list_accounts"] == 80
+
+
+def test_build_respects_as_of_and_threshold(tmp_path):
+    out = tmp_path / "book.xlsx"
+    main(["build", "--source", str(EXTRACT_CSV), "--out", str(out),
+          "--as-of", "2011-06-30", "--threshold", "1.5"])
+    ws = load_workbook(out)["Assumptions"]
+    assert ws["B3"].value.date().isoformat() == "2011-06-30"
+    assert ws["B4"].value == 1.5
+
+
+def test_committed_artifact_matches_its_build_record():
+    record = json.loads((ARTIFACT.parent / "reorder-call-book.build.json").read_text())
+    wb = load_workbook(ARTIFACT)
+    assert record["source_csv"] == "online_retail_ii.csv"  # built from the full data
+    assert record["raw_lines"] == 1067371
+    ws = wb["Data"]
+    assert ws.max_row - 1 == record["account_months"]
+    dn = wb.defined_names["CallCustomer"]
+    (_, ref), = dn.destinations
+    first, last = ref.replace("$", "").replace("B", "").split(":")
+    assert int(last) - int(first) + 1 == record["call_list_accounts"]
+
+
+@pytest.mark.libreoffice
+def test_committed_artifact_checks_pass(soffice, capsys):
+    assert main(["check", str(ARTIFACT)]) == 0
+    text = capsys.readouterr().out
+    assert text.count("PASS") == 7 and "FAIL" not in text
