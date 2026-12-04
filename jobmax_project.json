@@ -1,0 +1,17 @@
+{
+  "name": "reorder-call-book",
+  "language": "Python",
+  "tech": ["Microsoft Excel (XLOOKUP, SUMIFS, named ranges)", "Python", "SQL (DuckDB)", "openpyxl", "LibreOffice headless", "GitHub Actions"],
+  "targets": ["Microsoft Excel", "sales operations reporting", "pivot tables (native pivot table is the next planned milestone, not built yet)"],
+  "bullets": [
+    "Built a Python and DuckDB SQL pipeline that cleans 1,067,371 real invoice lines, giving every dropped line one counted reason so kept plus dropped equals the raw count",
+    "Generated a Microsoft Excel sales operations call book with live XLOOKUP, SUMIFS and named ranges; 6 check cells tie GBP 17,068,582.72 to SQL to the penny",
+    "Flagged 796 of 3,169 accounts past twice their own median order gap; full build runs in 1.33 s and CI recalculates every formula in LibreOffice"
+  ],
+  "summary": {
+    "what": "A Python package that turns the public UCI Online Retail II order lines into an Excel call book: accounts that have gone quiet for longer than their own usual gap between orders, ranked by trailing 12-month revenue at risk.",
+    "how": "DuckDB SQL cleans the raw lines with one counted reason per dropped line and computes each account's median gap, days since last order and overdue ratio; openpyxl writes a workbook whose answers are live Excel formulas over named ranges; tests recalculate it in headless LibreOffice and compare with SQL and plain Python.",
+    "hardest": "Proving the spreadsheet formulas are right without Excel: openpyxl cannot calculate, Ubuntu's LibreOffice is too old for XLOOKUP, and DuckDB pushed TRY_CAST into the CSV reader so bad values crashed instead of being counted, which had to be fixed by loading raw lines as text first.",
+    "say": "I built a weekly call list for a sales team that judges each customer against their own ordering rhythm instead of a flat 90-day rule, on 1.07 million real order lines. Every number in the Excel file is a live formula, so changing the threshold reflows the flags, and a Checks sheet ties the workbook back to the SQL totals to the penny. The tests open the file in LibreOffice, recalculate it and compare the results with independent Python."
+  }
+}
