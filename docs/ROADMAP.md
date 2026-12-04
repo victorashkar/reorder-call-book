@@ -1,0 +1,32 @@
+# Roadmap
+
+Version 0.1.0 is the foundation: fetch with a committed real-data extract,
+SQL cleaning with counted reasons, the cadence rule, a workbook with live
+SUMIFS/XLOOKUP formulas, named ranges and check cells, LibreOffice
+recalculation tests, a timing benchmark and CI.
+
+The rest of `docs/DESIGN.md` is built one pull request at a time, in this order:
+
+1. Net cancellations against the orders they reverse (fixes gross revenue, e.g. customer 12346).
+2. Synthetic account-owner column, labelled as synthetic on every sheet that shows it.
+3. Country on the Data sheet and a Summary sheet built with SUMIFS.
+4. Native, refreshable Excel pivot table of revenue by country and month (pivot cache and table parts).
+5. Native charts: monthly revenue and overdue revenue by country.
+6. Backtest over rolling month-end cutoffs with no future data, with a leakage test.
+7. Cadence rule against the flat 90-day rule at equal list length: precision, recall, revenue captured.
+8. Backtest sheet and chart in the workbook.
+9. Sensitivity of the backtest to threshold and window length.
+10. A floor on the usual gap for very short-cycle accounts.
+11. Account Lookup with a 12-month history.
+12. Data validation and conditional formatting.
+13. Static preview page with a download link.
+14. Headless-browser screenshot and GIF of the preview page.
+15. Excel package compatibility tests and a manual desktop-Excel checklist.
+16. Benchmark extended to the backtest; README results regenerated from the real data.
+17. Architecture diagram updated for the full system.
+18. CHANGELOG.md and a 0.2.0 release.
+19. README CI badge, "What I learned" and "Next steps".
+20. v1.0.0 release.
+
+Pivot refresh in desktop Excel will be stated as confirmed only after someone
+has checked it by hand.
