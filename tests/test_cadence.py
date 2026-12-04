@@ -100,3 +100,18 @@ def test_account_months_roll_up_order_days(cadence):
         "SELECT month_start, order_days, revenue FROM account_months "
         "WHERE customer_id = '1001' ORDER BY 1").fetchall()
     assert got == [(dt.date(2011, 1, 1), 3, Decimal("30.00")), (dt.date(2011, 2, 1), 1, Decimal("10.00"))]
+
+
+def test_real_account_16175_matches_the_hand_calculation_in_how_it_works(extract_con):
+    """docs/HOW_IT_WORKS.md works this real account by hand; keep the two in step."""
+    clean(extract_con)
+    as_of = score(extract_con)
+    assert as_of == dt.date(2011, 12, 8)
+    gaps = [g for (g,) in extract_con.execute(
+        "SELECT date_diff('day', lag(order_date) OVER (ORDER BY order_date), order_date) "
+        "FROM order_days WHERE customer_id = '16175' ORDER BY order_date").fetchall()][1:]
+    assert gaps == [52, 40, 231, 36, 35, 75]  # sorted: 35 36 40 | 52 75 231 -> median 46
+    row = extract_con.execute(
+        "SELECT orders, median_gap_days, last_order, days_since_last, overdue_ratio, revenue_12m "
+        "FROM account_cadence WHERE customer_id = '16175'").fetchone()
+    assert row == (7, 46.0, dt.date(2011, 9, 6), 93, pytest.approx(93 / 46), Decimal("1037.59"))

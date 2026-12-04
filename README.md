@@ -1,5 +1,162 @@
 # reorder-call-book
 
-Work in progress. A Python package that turns real public order lines (UCI Online Retail II)
-into an Excel call book: accounts that are overdue against their own ordering rhythm, ranked by
-trailing revenue at risk. See `docs/DESIGN.md` for the plan.
+A Python package that turns real public order lines into an Excel call book for
+a sales team: which accounts have gone quiet for longer than their own usual gap
+between orders, ranked by the revenue at risk. The workbook is the product. Its
+answers are live Excel formulas (SUMIFS, XLOOKUP, COUNTIF, EDATE) over named
+ranges, with a Checks sheet that reconciles it to the SQL pipeline to the penny.
+
+The data is the public UCI Online Retail II dataset (one UK online retailer,
+2009 to 2011, CC BY 4.0). It is not any employer's data or work. Small test
+fixtures built in code are synthetic and say so.
+
+![Call List and Checks sheets of artifacts/reorder-call-book.xlsx, recalculated by LibreOffice](docs/call-list.png)
+
+*The committed workbook, recalculated by LibreOffice, exported to HTML by
+LibreOffice and captured with headless Chrome (`scripts/capture_screenshot.py`).*
+
+## Problem
+
+A sales operations analyst hands the sales team a weekly list of accounts to
+follow up. A flat rule such as "no order in 90 days" is late for accounts that
+order every two weeks and raises false alarms for accounts that order twice a
+year. The analyst needs a list that judges each account against its own rhythm,
+in a workbook the team can open, filter and trust.
+
+## Approach
+
+1. **Fetch** the UCI zip, record its SHA-256 and row counts, flatten both sheets to CSV.
+2. **Clean** in DuckDB SQL. Every raw line is kept or gets exactly one counted
+   reason to drop it (sheet overlap, no customer ID, cancellation, postage and
+   other non-product codes, non-positive quantity or price, duplicate). Kept plus
+   dropped must equal the raw count or the build stops.
+3. **Cadence** in SQL. Per account: order days, median gap between them, days
+   since the last order, overdue ratio (days since last / median gap) and
+   revenue in the trailing 12 months. Accounts with fewer than 3 order days are
+   not scored.
+4. **Workbook** with openpyxl. Python writes inputs; every number a reader acts
+   on is a formula. Changing the threshold cell reflows the flags and totals.
+5. **Check** by recalculating the workbook in headless LibreOffice and comparing
+   its formula results with SQL and plain Python.
+
+`docs/HOW_IT_WORKS.md` explains the rule and works one real account by hand.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UCI[(UCI Online Retail II zip)] -->|callbook fetch| RAW[data/raw CSV + manifest<br/>not committed]
+    RAW -->|callbook extract| EXT[data/extract CSV<br/>committed, 18,905 lines]
+    RAW --> LOAD
+    EXT --> LOAD[sqlrun: load raw_lines]
+    LOAD --> CLEAN[clean.sql<br/>one reason per dropped line]
+    CLEAN --> CAD[cadence.sql<br/>median gap, overdue ratio,<br/>12-month revenue]
+    CAD --> PIPE[pipeline: gather inputs,<br/>call order, expected totals]
+    PIPE --> WB[workbook.py<br/>formulas, named ranges, checks]
+    WB --> XLSX[artifacts/reorder-call-book.xlsx]
+    XLSX -->|recalc.py: LibreOffice headless| VALS[recalculated values]
+    VALS --> TESTS[pytest: compare with SQL and Python]
+```
+
+| Module | One job |
+|---|---|
+| `fetch.py` | download, checksum, flatten the source workbook to CSV |
+| `extract.py` | cut the hash-sampled extract committed for offline tests |
+| `sqlrun.py` | open DuckDB, load the raw CSV as text, run packaged `.sql` files |
+| `clean.py` + `sql/clean.sql` | classify every line; report counts that reconcile |
+| `cadence.py` + `sql/cadence.sql` | per-account rhythm as of a cutoff, no later orders used |
+| `pipeline.py` | run the steps and gather the workbook inputs |
+| `workbook.py` | write sheets, formulas, named ranges and check cells |
+| `recalc.py` | recalculate a workbook with LibreOffice headless |
+| `bench.py` | time each stage |
+| `cli.py` | `callbook fetch / extract / build / check / bench` |
+
+## Results
+
+All numbers below were produced by this code on 2026-12-04 from the full file
+(zip SHA-256 `572e3627...7bfb`, see `docs/DATA.md`).
+
+`callbook build` (full data, threshold 2.0, at least 3 order days):
+
+| | Lines |
+|---|---:|
+| Raw invoice lines | 1,067,371 |
+| sheet_overlap | 22,523 |
+| missing_customer_id | 235,287 |
+| cancellation | 18,446 |
+| non_product_code | 2,848 |
+| non_positive_price | 61 |
+| duplicate_line | 11,610 |
+| unparseable, non_positive_quantity | 0 |
+| **Kept** | **776,596** (kept + dropped = raw) |
+
+The workbook has 25,503 account-month Data rows and 3,169 scored accounts. As of
+2011-12-09, 796 of them are at or above twice their usual gap, with GBP 776,013.96
+of trailing 12-month revenue between them (see the limitation on cancellations
+below: this figure includes one cancelled order).
+
+`callbook check` recalculates the committed workbook in LibreOffice 26.8 and
+reads the Checks sheet: all 6 checks pass, including Data revenue
+GBP 17,068,582.72 and call-list 12-month revenue GBP 7,271,317.67 equal to the
+SQL totals to the penny, and 0 error values on the call list.
+
+`callbook bench --runs 5 --recalc` (Apple M3 Ultra, Python 3.12.14, DuckDB 2.0.1, openpyxl 3.1.5,
+median of 5 runs):
+
+| Stage | Extract (18,905 lines) | Full data (1,067,371 lines) |
+|---|---:|---:|
+| load CSV | 0.037 s | 0.244 s |
+| clean (SQL) | 0.020 s | 0.211 s |
+| cadence (SQL) | 0.013 s | 0.062 s |
+| write .xlsx | 0.027 s | 0.809 s |
+| **build total** | **0.097 s** | **1.326 s** (805,247 raw lines/s) |
+| LibreOffice recalculation | 0.948 s | 1.585 s |
+
+Not measured yet: whether the overdue-ratio rule finds non-returning accounts
+better than the 90-day rule. That backtest is the next piece of work
+(`docs/ROADMAP.md`).
+
+## How to run
+
+Python 3.10 or newer.
+
+```
+pip install -e ".[dev]"
+
+callbook build --source data/extract/online_retail_ii_extract.csv --out /tmp/book.xlsx   # offline, committed extract
+callbook fetch            # download the full dataset (about 45 MB) to data/raw/
+callbook build            # full data -> artifacts/reorder-call-book.xlsx
+callbook check            # recalculate in LibreOffice and print the Checks sheet
+callbook bench --recalc   # time each stage
+pytest                    # tests
+```
+
+Options for `build`: `--as-of YYYY-MM-DD`, `--threshold 2.0`, `--min-orders 3`.
+
+The recalculation tests and `callbook check` need LibreOffice 24.8 or newer
+(XLOOKUP support), as `soffice` on the PATH or in the `SOFFICE` environment
+variable. Without it those tests are skipped locally; CI installs a pinned
+LibreOffice and requires them.
+
+## Limitations
+
+- One retailer, 2009 to 2011, mostly wholesale giftware buyers. Rhythms in other
+  businesses will differ.
+- Revenue is gross. Cancellation lines are dropped, not netted against the order
+  they reverse, so an order cancelled the same day still counts (customer 12346:
+  one order of 74,215 units on 2011-01-18, cancelled 16 minutes later).
+- The overdue ratio is noisy for accounts with very short usual gaps: an account
+  that orders every 3 days is flagged after 6 quiet days.
+- The call order (rank) is fixed when the book is built. Changing the threshold
+  in Excel changes the flags and totals, not the row order.
+- The rule has not been backtested yet, so there is no claim that it beats the
+  flat 90-day rule.
+- "No order in a window" is not proof that a customer was lost.
+- Formulas are verified in LibreOffice. The workbook uses the `_xlfn.` prefix
+  Excel expects for XLOOKUP, but behaviour in desktop Excel has not been
+  confirmed by hand.
+
+## Licence
+
+Code: MIT. Data: UCI Online Retail II, CC BY 4.0, Chen, D. (2012),
+https://doi.org/10.24432/C5CG6D.

@@ -64,3 +64,6 @@ jobs:
         run: |
           callbook build --source data/extract/online_retail_ii_extract.csv --out /tmp/ci-book.xlsx
           callbook check /tmp/ci-book.xlsx
+
+      - name: Benchmark the build on the committed extract
+        run: callbook bench --source data/extract/online_retail_ii_extract.csv --runs 3 --recalc
