@@ -28,3 +28,6 @@ testpaths = ["tests"]
 markers = [
     "libreoffice: needs LibreOffice (soffice) on PATH or in $SOFFICE to recalculate formulas",
 ]
+
+[tool.setuptools.package-data]
+callbook = ["sql/*.sql"]
