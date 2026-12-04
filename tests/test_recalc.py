@@ -61,9 +61,9 @@ def test_no_cell_holds_an_error_value(book):
 def test_every_check_cell_passes(book):
     _, wb, _ = book
     ws = wb["Checks"]
-    results = [ws.cell(row=r, column=5).value for r in range(4, 11)]
-    assert results == ["PASS"] * 7
-    assert ws["E12"].value == "PASS"
+    results = [ws.cell(row=r, column=5).value for r in range(4, 12)]
+    assert results == ["PASS"] * 8
+    assert ws["E13"].value == "PASS"
 
 
 def test_call_list_formulas_match_sql(book, sql_accounts):
@@ -297,4 +297,4 @@ def test_summary_by_hand_on_synthetic_orders(raw_con, tmp_path, soffice):
     assert call == {"France": (1, 1, 60.0, 60.0), "Germany": (0, 0, 0.0, 0.0),
                     "Belgium": (1, 0, 15.0, 0.0)}
     assert call_total == (2, 1, 75.0, 60.0)
-    assert wb["Checks"]["E12"].value == "PASS"
+    assert wb["Checks"]["E13"].value == "PASS"

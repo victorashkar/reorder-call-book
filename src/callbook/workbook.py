@@ -19,6 +19,7 @@ from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.worksheet.datavalidation import DataValidation
 
 from .owners import ALL_OWNERS, OWNER_LABEL, OWNERS, owner_for
+from .pivot import PivotSpec, add_pivot
 
 DEFAULT_THRESHOLD = 2.0
 
@@ -130,10 +131,12 @@ def _assumptions_sheet(wb: Workbook, inputs: BookInputs) -> None:
         _name(wb, name, ws.title, f"$B${r}")
 
 
+DATA_HEADERS = ["Customer ID", "Month", "Order days", "Revenue (GBP)", "Country"]
+
+
 def _data_sheet(wb: Workbook, inputs: BookInputs) -> int:
     ws = wb.create_sheet("Data")
-    _header(ws, 1, ["Customer ID", "Month", "Order days", "Revenue (GBP)", "Country"],
-            [13, 12, 11, 15, 20])
+    _header(ws, 1, DATA_HEADERS, [13, 12, 11, 15, 20])
     for r, m in enumerate(inputs.months, start=2):
         ws.cell(row=r, column=1, value=m.customer_id)
         ws.cell(row=r, column=2, value=m.month_start).number_format = DATE_FMT
@@ -284,6 +287,11 @@ def summary_months(months: list[AccountMonth]) -> list[dt.date]:
     return out
 
 
+def summary_months_present(months: list[AccountMonth]) -> list[dt.date]:
+    """Months that have at least one Data row, in order (a pivot shows only these)."""
+    return sorted({m.month_start for m in months})
+
+
 def _summary_sheet(wb: Workbook, inputs: BookInputs) -> None:
     """Totals by market. Python writes only the labels; every number is SUMIFS/COUNTIFS."""
     ws = wb.create_sheet("Summary")
@@ -358,6 +366,33 @@ def _summary_sheet(wb: Workbook, inputs: BookInputs) -> None:
     ws.freeze_panes = f"B{first_row}"
 
 
+PIVOT_ANCHOR_ROW = 5  # top-left cell of the pivot table on the Pivot sheet
+PIVOT_VALUE_CAPTION = "Sum of Revenue (GBP)"
+
+
+def _pivot_sheet(wb: Workbook, inputs: BookInputs) -> None:
+    """A native pivot table over the whole Data range: country down, month across, sum of revenue."""
+    ws = wb.create_sheet("Pivot")
+    ws["A1"] = "Pivot: revenue by country and month"
+    ws["A1"].font = TITLE_FONT
+    ws["A2"] = ("A native Excel pivot table over the whole Data sheet. Its cache is set to refresh "
+                "when the file opens; right-click it and choose Refresh after changing the Data sheet.")
+    ws["A3"] = ("Same numbers as the top of the Summary sheet, built by the pivot engine instead of "
+                "SUMIFS. Checks reads its grand total with GETPIVOTDATA and compares it with SQL.")
+    rows = [(m.customer_id, m.month_start, m.order_days, m.revenue, m.country) for m in inputs.months]
+    spec = PivotSpec(
+        headers=DATA_HEADERS, rows=rows,
+        row_field=DATA_HEADERS.index("Country"), col_field=DATA_HEADERS.index("Month"),
+        value_field=DATA_HEADERS.index("Revenue (GBP)"),
+        row_order=summary_countries(inputs.months), col_order=summary_months_present(inputs.months),
+        value_caption=PIVOT_VALUE_CAPTION,
+    )
+    add_pivot(ws, spec, "Data", PIVOT_ANCHOR_ROW, MONEY_FMT, "mmm yyyy")
+    ws.column_dimensions["A"].width = 24
+    for col in range(2, len(spec.col_order) + 3):
+        ws.column_dimensions[get_column_letter(col)].width = 13
+
+
 def _checks_sheet(wb: Workbook, inputs: BookInputs, call_last: int) -> None:
     ws = wb.create_sheet("Checks")
     ws["A1"] = "Checks: workbook totals against the SQL pipeline"
@@ -369,6 +404,9 @@ def _checks_sheet(wb: Workbook, inputs: BookInputs, call_last: int) -> None:
         ("Data sheet account-month rows", "=COUNTA(DataCustomer)", e["account_months"], "0"),
         ("Data sheet order days", "=SUM(DataOrderDays)", e["order_days"], "0"),
         ("Summary sheet grand total revenue (GBP)", "=SummaryRevenueTotal",
+         e["summary_revenue_total"], MONEY_FMT),
+        ("Pivot table grand total revenue (GBP)",
+         f'=GETPIVOTDATA("{PIVOT_VALUE_CAPTION}",Pivot!$A${PIVOT_ANCHOR_ROW})',
          e["summary_revenue_total"], MONEY_FMT),
         ("Accounts on call list", "=COUNTA(CallCustomer)", e["scorable_accounts"], "0"),
         ("Call list revenue last 12 months (GBP)", "=SUM(CallRevenue12m)", e["scorable_revenue_12m"], MONEY_FMT),
@@ -395,6 +433,7 @@ def write_book(inputs: BookInputs, path: Path) -> Path:
     call_last = _call_list_sheet(wb, inputs)
     _lookup_sheet(wb, inputs, call_last)
     _summary_sheet(wb, inputs)
+    _pivot_sheet(wb, inputs)
     _data_sheet(wb, inputs)
     _checks_sheet(wb, inputs, call_last)
     # Open on the call list.
