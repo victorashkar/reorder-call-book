@@ -42,3 +42,18 @@ def extract_con():
     con = connect()
     load_raw_csv(con, EXTRACT_CSV)
     return con
+
+
+@pytest.fixture(scope="session")
+def soffice():
+    """Path to LibreOffice. Skips if missing, unless REQUIRE_LIBREOFFICE=1 (as in CI)."""
+    import os
+
+    from callbook.recalc import find_soffice
+
+    found = find_soffice()
+    if not found:
+        if os.environ.get("REQUIRE_LIBREOFFICE") == "1":
+            pytest.fail("REQUIRE_LIBREOFFICE=1 but LibreOffice was not found")
+        pytest.skip("LibreOffice not installed; set SOFFICE or install it to run recalculation tests")
+    return found
