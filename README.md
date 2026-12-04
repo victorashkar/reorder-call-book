@@ -27,9 +27,12 @@ in a workbook the team can open, filter and trust.
 
 1. **Fetch** the UCI zip, record its SHA-256 and row counts, flatten both sheets to CSV.
 2. **Clean** in DuckDB SQL. Every raw line is kept or gets exactly one counted
-   reason to drop it (sheet overlap, no customer ID, cancellation, postage and
-   other non-product codes, non-positive quantity or price, duplicate). Kept plus
-   dropped must equal the raw count or the build stops.
+   reason to drop it (sheet overlap, no customer ID, postage and other
+   non-product codes, non-positive quantity or price, duplicate, cancellation).
+   Each cancellation takes its quantity back from the same customer's earlier
+   kept lines of the same stock code, most recent first: a line cancelled in
+   full is dropped, a line cancelled in part keeps the rest. Kept plus dropped
+   must equal the raw count or the build stops.
 3. **Cadence** in SQL. Per account: order days, median gap between them, days
    since the last order, overdue ratio (days since last / median gap) and
    revenue in the trailing 12 months. Accounts with fewer than 3 order days are
@@ -83,21 +86,32 @@ All numbers below were produced by this code on 2026-12-04 from the full file
 | Raw invoice lines | 1,067,371 |
 | sheet_overlap | 22,523 |
 | missing_customer_id | 235,287 |
-| cancellation | 18,446 |
-| non_product_code | 2,848 |
+| non_product_code | 3,652 |
 | non_positive_price | 61 |
-| duplicate_line | 11,610 |
+| duplicate_line | 11,665 |
+| cancellation_matched (netted against an earlier kept line) | 16,002 |
+| cancellation_unmatched (no earlier kept line to net against) | 1,585 |
+| cancelled_in_full (order line whose whole quantity was cancelled) | 6,029 |
 | unparseable, non_positive_quantity | 0 |
-| **Kept** | **776,596** (kept + dropped = raw) |
+| **Kept** | **770,567** (kept + dropped = raw) |
 
-The workbook has 25,503 account-month Data rows and 3,169 scored accounts. As of
-2011-12-09, 796 of them are at or above twice their usual gap, with GBP 776,013.96
-of trailing 12-month revenue between them (see the limitation on cancellations
-below: this figure includes one cancelled order).
+Cancelled postage, discount and other non-product lines (804) count as
+non_product_code and exact copies of a cancellation line (55) as duplicate_line,
+so neither takes quantity back. Besides the 6,029 lines cancelled in full,
+9,681 kept lines were cancelled in part (45,611 units). 126 matched
+cancellations were larger than what was left to take back; their excess of
+1,063 units is ignored. Netting lowers total revenue on the Data sheet from
+GBP 17,068,582.72 (gross, before this change) to GBP 16,338,173.31.
+
+The workbook has 25,424 account-month Data rows and 3,154 scored accounts. As of
+2011-12-09, 788 of them are at or above twice their usual gap, with GBP 664,507.49
+of trailing 12-month revenue between them. Customer 12346, second on the list
+when revenue was gross (GBP 77,183.60 from one order of 74,215 units cancelled
+16 minutes later), is no longer scored: without that order it has 2 order days.
 
 `callbook check` recalculates the committed workbook in LibreOffice 26.8 and
 reads the Checks sheet: all 6 checks pass, including Data revenue
-GBP 17,068,582.72 and call-list 12-month revenue GBP 7,271,317.67 equal to the
+GBP 16,338,173.31 and call-list 12-month revenue GBP 7,033,634.60 equal to the
 SQL totals to the penny, and 0 error values on the call list.
 
 `callbook bench --runs 5 --recalc` (Apple M3 Ultra, Python 3.12.14, DuckDB 2.0.1, openpyxl 3.1.5,
@@ -105,12 +119,12 @@ median of 5 runs):
 
 | Stage | Extract (18,905 lines) | Full data (1,067,371 lines) |
 |---|---:|---:|
-| load CSV | 0.037 s | 0.244 s |
-| clean (SQL) | 0.020 s | 0.211 s |
-| cadence (SQL) | 0.013 s | 0.062 s |
-| write .xlsx | 0.027 s | 0.809 s |
-| **build total** | **0.097 s** | **1.326 s** (805,247 raw lines/s) |
-| LibreOffice recalculation | 0.948 s | 1.585 s |
+| load CSV | 0.036 s | 0.238 s |
+| clean (SQL) | 0.037 s | 0.297 s |
+| cadence (SQL) | 0.012 s | 0.061 s |
+| write .xlsx | 0.027 s | 0.799 s |
+| **build total** | **0.113 s** | **1.396 s** (764,735 raw lines/s) |
+| LibreOffice recalculation | 0.954 s | 1.557 s |
 
 Not measured yet: whether the overdue-ratio rule finds non-returning accounts
 better than the 90-day rule. That backtest is the next piece of work
@@ -142,9 +156,14 @@ LibreOffice and requires them.
 
 - One retailer, 2009 to 2011, mostly wholesale giftware buyers. Rhythms in other
   businesses will differ.
-- Revenue is gross. Cancellation lines are dropped, not netted against the order
-  they reverse, so an order cancelled the same day still counts (customer 12346:
-  one order of 74,215 units on 2011-01-18, cancelled 16 minutes later).
+- Cancellations are matched by customer and stock code only, most recent
+  order first. The data does not say which invoice a cancellation reverses, so
+  when a customer bought the same item several times the choice of order is an
+  assumption. Revenue taken back uses the order line's price, not the
+  cancellation's.
+- 1,585 cancellations have no earlier kept line to net against (for example
+  the order was placed before December 2009, when the data starts) and change
+  nothing. Returns are not separated from cancellations in the source.
 - The overdue ratio is noisy for accounts with very short usual gaps: an account
   that orders every 3 days is flagged after 6 quiet days.
 - The call order (rank) is fixed when the book is built. Changing the threshold

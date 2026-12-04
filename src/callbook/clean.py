@@ -8,16 +8,20 @@ import duckdb
 
 from .sqlrun import run_script
 
-# Order matches the CASE in clean.sql: a line is counted under the first rule it breaks.
+# Order matches clean.sql: the per-line rules in the order of its CASE (a line is
+# counted under the first rule it breaks), then the three outcomes of netting
+# cancellations against the kept lines they reverse.
 REASONS = [
     "unparseable",
     "sheet_overlap",
     "missing_customer_id",
-    "cancellation",
     "non_product_code",
     "non_positive_quantity",
     "non_positive_price",
     "duplicate_line",
+    "cancellation_matched",
+    "cancellation_unmatched",
+    "cancelled_in_full",
 ]
 
 

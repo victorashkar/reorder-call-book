@@ -34,7 +34,7 @@ def test_sheets_in_order(built):
 def test_named_ranges_cover_every_data_row(built):
     result, wb = built
     n = len(result.inputs.months)
-    assert n == 611  # account-month rows in the extract up to 2011-12-08
+    assert n == 606  # account-month rows in the extract up to 2011-12-08
     assert _ref(wb, "DataCustomer") == ("Data", f"$A$2:$A${n + 1}")
     assert _ref(wb, "DataRevenue") == ("Data", f"$D$2:$D${n + 1}")
     ws = wb["Data"]

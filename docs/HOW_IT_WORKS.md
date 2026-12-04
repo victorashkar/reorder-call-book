@@ -66,18 +66,49 @@ in `tests/test_cadence.py`) checks the code gets exactly these numbers.
 ## What happens to the raw data first
 
 The raw file has 1,067,371 invoice lines. Before anything is counted, each line
-gets either "kept" or exactly one reason to drop it, checked in this order:
+gets either "kept" or exactly one reason to drop it. First, each line is
+checked against these rules in this order:
 
 | Reason | Why it is dropped |
 |---|---|
 | unparseable | the quantity, date or price is not a number or date |
 | sheet_overlap | 1 to 9 December 2010 is in both sheets of the source workbook; the earlier sheet's copy is dropped |
 | missing_customer_id | an order with no customer cannot go on a call list |
-| cancellation | invoice numbers starting with C reverse an earlier order |
-| non_product_code | postage, carriage, discounts, bank charges, fees, manual adjustments, test items, gift vouchers |
+| non_product_code | postage, carriage, discounts, bank charges, fees, manual adjustments, test items, gift vouchers (cancelled ones too) |
+| duplicate_line (cancellations) | an exact copy of a cancellation line, so it cannot cancel twice |
 | non_positive_quantity | returns not marked as cancellations |
 | non_positive_price | free or zero-price lines |
 | duplicate_line | an exact copy of another line on the same sheet |
+
+Then cancellations are netted. A cancellation is a line whose invoice number
+starts with C and whose quantity is negative. It says "take back this many
+units of this item", but not which order it reverses. So the cancellation
+takes its units back from the same customer's earlier kept lines of the same
+item, the most recent order first (an order in the same minute counts as
+earlier). That gives three more reasons:
+
+| Reason | What it means |
+|---|---|
+| cancellation_matched | the cancellation took back units from at least one earlier kept line |
+| cancellation_unmatched | there was no earlier kept line of that item for that customer, so nothing changes |
+| cancelled_in_full | an order line whose every unit was taken back; it is dropped |
+
+An order line cancelled only in part stays, with its quantity reduced and its
+revenue recomputed at its own price. A cancellation bigger than what is left
+to take back takes everything that is left; the excess is ignored.
+
+A small example worked by hand: a customer orders 10 of an item, a week later
+5 more, and the next day cancels 8. The 8 come off the newest order first: all
+5 of the second order (dropped as cancelled_in_full) and 3 of the first, which
+stays with 7 units. If the same customer later cancels 4 of an item they never
+ordered, that cancellation is unmatched and changes nothing.
+
+The real case that made this necessary: customer 12346 ordered 74,215 units of
+one item at GBP 1.04 on 18 January 2011 (GBP 77,183.60) and cancelled all of it
+16 minutes later. Counting that order made 12346 the second-largest account at
+risk on the call list. Netted, the order disappears, the customer has only two
+order days left (2 March and 28 June 2010), and with fewer than 3 order days it
+is not scored at all.
 
 The counts of kept lines plus every reason add back to the raw line count, and
 the build stops if they do not.
@@ -115,9 +146,8 @@ in SQL and in plain Python. XLOOKUP needs LibreOffice 24.8 or newer.
   has left.
 - The data is one UK online retailer from 2009 to 2011, mostly wholesale buyers
   of giftware. It is public research data, not any employer's data.
-- Revenue is gross: cancellation lines are dropped, not subtracted from the order
-  they cancel. One customer (12346) placed a single very large order on
-  2011-01-18 that was cancelled the same day, so its revenue is overstated.
-  Netting cancellations is planned (docs/ROADMAP.md).
+- Which order a cancellation reverses is a choice (the most recent one), not
+  a fact in the data. For a customer who bought the same item several times,
+  a different choice could move revenue between months.
 - Whether the ratio rule actually beats the 90-day rule has not been measured
   yet; the backtest that compares them is planned (docs/ROADMAP.md).
