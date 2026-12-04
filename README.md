@@ -4,8 +4,9 @@ A Python package that turns real public order lines into an Excel call book for
 a sales team: which accounts have gone quiet for longer than their own usual gap
 between orders, ranked by the revenue at risk. The workbook is the product. Its
 answers are live Excel formulas (SUMIFS, XLOOKUP, COUNTIF, EDATE) over named
-ranges, plus a native pivot table of revenue by country and month, with a Checks
-sheet that reconciles it to the SQL pipeline to the penny.
+ranges, plus a native pivot table of revenue by country and month and two
+native charts drawn from those formulas, with a Checks sheet that reconciles it
+to the SQL pipeline to the penny.
 
 The data is the public UCI Online Retail II dataset (one UK online retailer,
 2009 to 2011, CC BY 4.0). It is not any employer's data or work. Small test
@@ -48,7 +49,10 @@ in a workbook the team can open, filter and trust.
 5. **Pivot** with openpyxl's pivot objects: a native pivot table over the whole
    Data range (country down, month across, sum of revenue), with its pivot
    cache set to refresh when the file opens.
-6. **Check** by recalculating the workbook in headless LibreOffice and comparing
+6. **Chart** with openpyxl: a Charts sheet with a line chart of revenue by
+   month and a bar chart of revenue at risk by country. Their series point at
+   Summary formula cells, so they move with the threshold.
+7. **Check** by recalculating the workbook in headless LibreOffice and comparing
    its formula results with SQL and plain Python.
 
 `docs/HOW_IT_WORKS.md` explains the rule and works one real account by hand.
@@ -67,6 +71,7 @@ flowchart LR
     PIPE --> WB[workbook.py<br/>formulas, named ranges, checks]
     PIPE --> PV[pivot.py<br/>pivot cache + table parts]
     PV --> WB
+    CH[charts.py<br/>line + bar charts<br/>over Summary cells] --> WB
     WB --> XLSX[artifacts/reorder-call-book.xlsx]
     XLSX -->|recalc.py: LibreOffice headless| VALS[recalculated values]
     VALS --> TESTS[pytest: compare with SQL and Python]
@@ -83,7 +88,8 @@ flowchart LR
 | `owners.py` | assign each account a synthetic owner by a hash of its customer ID |
 | `workbook.py` | write sheets (including the SUMIFS Summary by country), formulas, named ranges and check cells |
 | `pivot.py` | write the pivot cache definition, cache records and pivot table definition over the Data range |
-| `recalc.py` | recalculate a workbook with LibreOffice headless |
+| `charts.py` | write the Charts sheet: a line chart and a bar chart whose series reference Summary ranges |
+| `recalc.py` | recalculate a workbook with LibreOffice headless; render one sheet to PNG |
 | `bench.py` | time each stage |
 | `cli.py` | `callbook fetch / extract / build / check / bench` |
 
@@ -168,6 +174,23 @@ area of a copy was emptied and the copy opened in LibreOffice 26.8, which
 rebuilt the table from the pivot definition and the Data sheet: all 535 cells and the grand total
 matched DuckDB `GROUP BY` totals to the penny.
 
+The Charts sheet, exported to PNG by LibreOffice 26.8 from the committed
+workbook (`callbook chart-png --out docs/charts.png`):
+
+![Charts sheet of artifacts/reorder-call-book.xlsx, rendered by LibreOffice](docs/charts.png)
+
+The line plots `Summary!$C$47:$AA$47` (the "All countries" row, 25 months) and
+the bars plot `Summary!$E$51:$E$91` (revenue at risk for the 41 countries).
+In the copy LibreOffice recalculated, the values it stored for the 25 points
+add up to GBP 16,338,173.31 and those for the 41 bars to GBP 664,507.49, the
+SQL totals to the penny.
+Revenue peaks in November both years (GBP 1,117,659.43 in 2010 and
+GBP 1,119,458.82 in 2011) and is lowest in February 2011 (GBP 435,306.07).
+The last point, December 2011 (GBP 342,584.12), covers only 1 to 9 December.
+The bars show the same concentration as the table above: the United Kingdom and
+EIRE hold GBP 639,132.49 of the GBP 664,507.49 at risk, and most countries'
+bars are too short to see at this scale.
+
 `callbook check` recalculates the committed workbook in LibreOffice 26.8 and
 reads the Checks sheet: all 8 checks pass, including Data revenue, the
 Summary grand total and the pivot grand total read with `GETPIVOTDATA`
@@ -208,6 +231,7 @@ callbook build --source data/extract/online_retail_ii_extract.csv --out /tmp/boo
 callbook fetch            # download the full dataset (about 45 MB) to data/raw/
 callbook build            # full data -> artifacts/reorder-call-book.xlsx
 callbook check            # recalculate in LibreOffice and print the Checks sheet
+callbook chart-png --out charts.png   # render the Charts sheet to PNG with LibreOffice
 callbook bench --recalc   # time each stage
 pytest                    # tests
 ```
@@ -217,7 +241,9 @@ Options for `build`: `--as-of YYYY-MM-DD`, `--threshold 2.0`, `--min-orders 3`.
 The recalculation tests and `callbook check` need LibreOffice 24.8 or newer
 (XLOOKUP support), as `soffice` on the PATH or in the `SOFFICE` environment
 variable. Without it those tests are skipped locally; CI installs a pinned
-LibreOffice and requires them.
+LibreOffice and requires them. CI also builds a book from the committed
+extract, renders its Charts sheet with `callbook chart-png` and uploads the PNG
+as a build artifact.
 
 ## Limitations
 
@@ -249,6 +275,11 @@ LibreOffice and requires them.
   opens it, rebuilds it and keeps it as a pivot when saving. That desktop Excel
   opens it without a repair prompt and refreshes it (on open or with Refresh)
   has not been confirmed yet; nobody has checked it by hand.
+- The charts are checked by unzipping the file (their series references) and
+  by LibreOffice, which recalculates the Summary and stores the values each
+  chart draws. How desktop Excel draws them has not been checked by hand.
+- The bar chart lists all 41 countries in Summary order, not sorted by revenue
+  at risk, and the United Kingdom's bar dwarfs the rest.
 - The pivot's source is the fixed range `Data!A1:E25432`. Rows added below it
   are not picked up by a refresh unless the source range is changed.
 
