@@ -83,3 +83,25 @@ def test_bench_reports_every_stage(capsys):
     assert r["build_seconds"] == pytest.approx(sum(r["median_seconds"][s] for s in STAGES))
     assert main(["bench", "--source", str(EXTRACT_CSV), "--runs", "1"]) == 0
     assert "build total" in capsys.readouterr().out
+
+
+def test_committed_artifact_charts_cover_every_month_and_country():
+    """Full data: 25 months (Dec 2009 to Dec 2011, columns C to AA) and 41 countries.
+    Summary row 6 is the first country, so "All countries" is row 47; the call-list
+    header is three rows lower (50), its countries rows 51 to 91."""
+    from test_charts import chart_parts, series
+
+    pkg, _, _, (line_chart, bar_chart) = chart_parts(ARTIFACT)
+    assert series(pkg, line_chart)[:4] == ("lineChart", None, "Summary!$C$5:$AA$5", "Summary!$C$47:$AA$47")
+    assert series(pkg, bar_chart)[:4] == ("barChart", "bar", "Summary!$A$51:$A$91", "Summary!$E$51:$E$91")
+    ws = load_workbook(ARTIFACT)["Summary"]
+    assert ws["A47"].value == "All countries" and ws["A92"].value == "All countries"
+    assert ws["A51"].value == "United Kingdom"
+
+
+@pytest.mark.libreoffice
+def test_chart_png_command_writes_a_png(soffice, tmp_path, capsys):
+    out = tmp_path / "charts.png"
+    assert main(["chart-png", str(ARTIFACT), "--out", str(out)]) == 0
+    assert out.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    assert f"wrote {out}" in capsys.readouterr().out
