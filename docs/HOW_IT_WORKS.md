@@ -126,6 +126,7 @@ same-day reorder cannot create a gap of 0 days.
 | Account Lookup | Type a customer ID, see its row, including its synthetic owner | `XLOOKUP` on the call list, `SUMIFS` on Data |
 | Summary | Revenue by country and month; the call list by country (accounts, overdue, revenue at risk) | `SUMIFS` and `COUNTIFS` over named ranges; grand total named `SummaryRevenueTotal` |
 | Pivot | The same revenue by country and month, as a native pivot table | Pivot cache over the whole Data range, refreshed when the file opens; country in Rows, month in Columns, Sum of Revenue in Values |
+| Charts | Revenue by month (line) and revenue at risk by country (bar) | Native Excel charts whose series point at Summary formula cells |
 | Data | One row per customer per month per country: order days and revenue | Named ranges `DataCustomer`, `DataMonth`, `DataOrderDays`, `DataRevenue`, `DataCountry` |
 | Checks | Workbook totals compared with the SQL pipeline | `PASS` only if they agree to the penny; the pivot total is read with `GETPIVOTDATA` |
 
@@ -225,6 +226,44 @@ every rebuilt cell must match SQL.
 Not checked yet: opening and refreshing the file in desktop Excel. LibreOffice
 handles it, but Excel is stricter about pivot files, and that will only be
 claimed once someone has done it by hand.
+
+## Charts (the Charts sheet)
+
+The weekly pack is read at a glance, so two charts sit on their own sheet:
+
+- A line chart of total revenue by month. It plots the "All countries" row of
+  the Summary (one point per month, Dec 2009 to Dec 2011 on the full data).
+- A horizontal bar chart of revenue at risk by country. It plots the "Revenue
+  at risk" column of the Summary's call-list table, countries in the same order
+  as the Summary (largest revenue first).
+
+A chart in Excel stores no numbers of its own that matter: each series is a
+reference to a range of cells, for example `Summary!$C$47:$AA$47` for the
+monthly line on the full data. Those cells are SUMIFS formulas. So when the
+threshold goes from 2.0 to 3.0 on Assumptions, the call list flags fewer
+accounts, the Summary's revenue at risk falls, and the bars get shorter, with
+nothing rebuilt by hand.
+
+By hand, with the small example above (as of 30 April 2011): customer A in
+France has gaps of 15 and 39 days, a usual gap of 27, and 56 days since its last
+order, so its ratio is 56 / 27 = 2.07. Customer B (Belgium) has gaps of 64 and 8
+days, a usual gap of 36, and 33 days since, a ratio of 0.92.
+
+| Threshold | France | Germany | Belgium |
+|---:|---:|---:|---:|
+| 2.0 | 60.00 | 0.00 | 0.00 |
+| 2.1 | 0.00 | 0.00 | 0.00 |
+| 0.9 | 60.00 | 0.00 | 15.00 |
+
+The line chart shows 40.00, 0.00 and 35.00 for January to March whatever the
+threshold. A test sets each threshold in a copy of the workbook, lets
+LibreOffice recalculate it and reads the values LibreOffice stored for each
+chart: they are the ones in this table.
+
+Two things to read carefully. The last month on the line runs only to the
+as-of date (9 December 2011 on the full data), so its low point is a part month,
+not a collapse in sales. And the bars use each account's main country, the line
+uses the country on the invoice.
 
 ## Account owners (synthetic)
 

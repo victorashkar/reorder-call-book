@@ -25,3 +25,8 @@ All notable changes to this project are listed here.
   when the file opens. A new Checks row reads its grand total with
   GETPIVOTDATA and compares it with SQL. Verified in LibreOffice; refresh in
   desktop Excel is not yet confirmed.
+- A new Charts sheet holds two native Excel charts: a line chart of total
+  revenue by month and a horizontal bar chart of revenue at risk by country.
+  Both read Summary formula cells, so the bars change with the overdue
+  threshold. `callbook chart-png` renders the sheet to PNG with LibreOffice;
+  CI uploads that PNG as an artifact.

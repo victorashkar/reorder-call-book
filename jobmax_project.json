@@ -2,10 +2,10 @@
   "name": "reorder-call-book",
   "language": "Python",
   "tech": [
-    "Microsoft Excel (XLOOKUP, SUMIFS, named ranges, native pivot table)",
+    "Microsoft Excel (XLOOKUP, SUMIFS, named ranges, native pivot table, native charts)",
     "Python",
     "SQL (DuckDB)",
-    "openpyxl (including its pivot cache and pivot table objects)",
+    "openpyxl (pivot cache, pivot table and chart objects)",
     "LibreOffice headless",
     "GitHub Actions"
   ],
@@ -15,7 +15,7 @@
     "pivot tables (refresh in desktop Excel not yet checked by hand)"
   ],
   "bullets": [
-    "Built an Excel sales call book from 1.07M order lines; a native pivot of 41 countries ties to DuckDB to the penny"
+    "Built an Excel sales call book from 1.07M order lines; native pivot and charts tie to DuckDB to the penny"
   ],
   "summary": {
     "what": "A Python package that turns the public UCI Online Retail II order lines into an Excel call book: accounts that have gone quiet for longer than their own usual gap between orders, ranked by trailing 12-month revenue at risk.",
