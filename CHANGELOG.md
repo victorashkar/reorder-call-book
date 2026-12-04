@@ -20,3 +20,8 @@ All notable changes to this project are listed here.
   month and the call list by country (accounts, overdue, revenue at risk), all
   SUMIFS/COUNTIFS formulas. A new Checks row compares the Summary grand total
   with SQL.
+- A new Pivot sheet holds a native pivot table of revenue by country (rows) and
+  month (columns) over the whole Data range, with a pivot cache that refreshes
+  when the file opens. A new Checks row reads its grand total with
+  GETPIVOTDATA and compares it with SQL. Verified in LibreOffice; refresh in
+  desktop Excel is not yet confirmed.
