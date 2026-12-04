@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# Local tools and raw downloads (never committed)
+.tools/
+data/raw/
+data/work/
+
+# Planning file for later sessions
+.jobmax_issues.json
+
+# LibreOffice lock files
+.~lock.*#
