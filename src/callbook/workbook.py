@@ -19,6 +19,7 @@ from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.worksheet.datavalidation import DataValidation
 
 from .owners import ALL_OWNERS, OWNER_LABEL, OWNERS, owner_for
+from .charts import add_charts_sheet
 from .pivot import PivotSpec, add_pivot
 
 DEFAULT_THRESHOLD = 2.0
@@ -292,7 +293,18 @@ def summary_months_present(months: list[AccountMonth]) -> list[dt.date]:
     return sorted({m.month_start for m in months})
 
 
-def _summary_sheet(wb: Workbook, inputs: BookInputs) -> None:
+@dataclass(frozen=True)
+class SummaryLayout:
+    """Where the Summary sheet put its blocks, so the Charts sheet can point at them."""
+    month_header_row: int  # month labels, columns first_month_col..last_month_col
+    first_month_col: int
+    last_month_col: int
+    revenue_total_row: int  # "All countries" revenue per month (SUM of the SUMIFS cells)
+    call_first_row: int  # call list by country: country in A, revenue at risk in E
+    call_last_row: int
+
+
+def _summary_sheet(wb: Workbook, inputs: BookInputs) -> SummaryLayout:
     """Totals by market. Python writes only the labels; every number is SUMIFS/COUNTIFS."""
     ws = wb.create_sheet("Summary")
     ws["A1"] = "Summary: revenue by country"
@@ -364,6 +376,9 @@ def _summary_sheet(wb: Workbook, inputs: BookInputs) -> None:
             cell.number_format = MONEY_FMT
     _name(wb, "SummaryAtRiskTotal", ws.title, f"$E${call_total}")
     ws.freeze_panes = f"B{first_row}"
+    return SummaryLayout(month_header_row=top, first_month_col=month_col0,
+                         last_month_col=month_col0 + len(months) - 1, revenue_total_row=total_row,
+                         call_first_row=head + 1, call_last_row=head + n)
 
 
 PIVOT_ANCHOR_ROW = 5  # top-left cell of the pivot table on the Pivot sheet
@@ -432,8 +447,9 @@ def write_book(inputs: BookInputs, path: Path) -> Path:
     _assumptions_sheet(wb, inputs)
     call_last = _call_list_sheet(wb, inputs)
     _lookup_sheet(wb, inputs, call_last)
-    _summary_sheet(wb, inputs)
+    layout = _summary_sheet(wb, inputs)
     _pivot_sheet(wb, inputs)
+    add_charts_sheet(wb, layout)
     _data_sheet(wb, inputs)
     _checks_sheet(wb, inputs, call_last)
     # Open on the call list.

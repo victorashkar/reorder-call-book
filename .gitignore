@@ -17,3 +17,6 @@ data/work/
 
 # LibreOffice lock files
 .~lock.*#
+
+# Chart PNG rendered in CI
+chart-png/

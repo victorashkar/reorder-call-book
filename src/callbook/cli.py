@@ -1,4 +1,4 @@
-"""Command line: callbook fetch | extract | build | check | bench."""
+"""Command line: callbook fetch | extract | build | check | chart-png | bench."""
 
 from __future__ import annotations
 
@@ -103,6 +103,14 @@ def cmd_check(args) -> int:
     return 1 if failed else 0
 
 
+def cmd_chart_png(args) -> int:
+    from .recalc import export_sheet_png
+
+    out = export_sheet_png(Path(args.workbook), args.sheet, Path(args.out))
+    print(f"wrote {out}")
+    return 0
+
+
 def cmd_bench(args) -> int:
     from .bench import bench, format_result
 
@@ -137,6 +145,12 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("check", help="recalculate a workbook in LibreOffice and print its Checks sheet")
     p.add_argument("workbook", nargs="?", default=str(ARTIFACT))
     p.set_defaults(func=cmd_check)
+
+    p = sub.add_parser("chart-png", help="render the Charts sheet to PNG with LibreOffice")
+    p.add_argument("workbook", nargs="?", default=str(ARTIFACT))
+    p.add_argument("--sheet", default="Charts")
+    p.add_argument("--out", default="charts.png")
+    p.set_defaults(func=cmd_chart_png)
 
     p = sub.add_parser("bench", help="time each build stage (median of several runs)")
     p.add_argument("--source", action="append", default=[],
