@@ -43,7 +43,7 @@ def sql_accounts():
 def call_rows(ws):
     rows = []
     for r in range(CALL_FIRST_ROW, ws.max_row + 1):
-        vals = [ws.cell(row=r, column=c).value for c in range(1, 12)]
+        vals = [ws.cell(row=r, column=c).value for c in range(1, 13)]
         if vals[1] is None:
             break
         rows.append(vals)
@@ -70,7 +70,7 @@ def test_call_list_formulas_match_sql(book, sql_accounts):
     _, wb, _ = book
     rows = call_rows(wb["Call List"])
     assert len(rows) == len(sql_accounts) == 80
-    for _, cust, _, _, _, _, days, ratio, flag, rev12, at_risk in rows:
+    for _, cust, _, _, _, _, days, ratio, flag, rev12, at_risk, _ in rows:
         exp_days, exp_ratio, exp_rev = sql_accounts[cust]
         assert days == exp_days
         assert ratio == pytest.approx(exp_ratio)
@@ -106,9 +106,9 @@ def test_xlookup_returns_the_call_list_row(book):
     look = wb["Account Lookup"]
     first = call_rows(wb["Call List"])[0]
     assert look["B3"].value == first[1]
-    got = [look.cell(row=r, column=2).value for r in range(5, 14)]
-    assert got == [first[0], first[2], first[3], first[4], first[5], first[6], first[7],
-                   first[8], first[9]]
+    got = [look.cell(row=r, column=2).value for r in range(5, 15)]
+    assert got == [first[0], first[2], first[11], first[3], first[4], first[5], first[6],
+                   first[7], first[8], first[9]]
 
 
 def test_changing_the_threshold_reflows_the_flags(book, soffice, sql_accounts):
@@ -136,4 +136,32 @@ def test_lookup_of_an_unknown_id_says_so(book, soffice):
     values = load_workbook(recalculate(copy, tmp / "out_unknown", soffice), data_only=True)
     look = values["Account Lookup"]
     assert look["B5"].value == "not on call list"
-    assert look["B14"].value == 0  # SUMIFS over no rows
+    assert look["B7"].value is None  # owner: XLOOKUP falls back to "", read back as None
+    assert look["B15"].value == 0  # SUMIFS over no rows
+
+
+def test_owner_filter_splits_the_totals(book, soffice):
+    """Pick each synthetic owner in turn; the filtered totals must add back to the whole list."""
+    from callbook.owners import OWNER_LABEL, OWNERS
+
+    result, values, tmp = book
+    rows = call_rows(values["Call List"])
+    all_ws = values["Call List"]
+    assert all_ws["I3"].value == all_ws["C2"].value == 21  # "All" shows the whole list
+    assert all_ws["F3"].value == pytest.approx(all_ws["F2"].value, abs=0.005)
+    count_sum = risk_sum = 0
+    for i, owner in enumerate(OWNERS):
+        copy = tmp / f"owner{i}.xlsx"
+        shutil.copy(result.path, copy)
+        wb = load_workbook(copy)
+        wb["Call List"]["C3"] = owner
+        wb.save(copy)
+        ws = load_workbook(recalculate(copy, tmp / f"out_owner{i}", soffice), data_only=True)["Call List"]
+        mine = [r for r in rows if r[11] == owner and r[8] == "OVERDUE"]
+        assert ws["I3"].value == len(mine)
+        assert ws["F3"].value == pytest.approx(sum(r[10] for r in mine), abs=0.005)
+        assert ws["L4"].value == OWNER_LABEL
+        count_sum += ws["I3"].value
+        risk_sum += ws["F3"].value
+    assert count_sum == 21
+    assert risk_sum == pytest.approx(all_ws["F2"].value, abs=0.01)

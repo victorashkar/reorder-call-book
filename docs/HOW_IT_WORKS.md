@@ -122,8 +122,8 @@ same-day reorder cannot create a gap of 0 days.
 |---|---|---|
 | Notes | Source, licence, cleaning counts, what the data is not | |
 | Assumptions | As-of date and overdue threshold (yellow cells you can change) | Named ranges `AsOfDate`, `OverdueThreshold`, `WindowStart` (an `EDATE` formula) |
-| Call List | One row per scored account, overdue accounts first by revenue | Live formulas: `=AsOfDate-E5`, `=G5/F5`, `=IF(H5>=OverdueThreshold,"OVERDUE","")`, `SUMIFS` over the Data sheet, `COUNTIF` and `SUM` totals |
-| Account Lookup | Type a customer ID, see its row | `XLOOKUP` on the call list, `SUMIFS` on Data |
+| Call List | One row per scored account, overdue accounts first by revenue, with a synthetic owner | Live formulas: `=AsOfDate-E5`, `=G5/F5`, `=IF(H5>=OverdueThreshold,"OVERDUE","")`, `SUMIFS` over the Data sheet, `COUNTIF` and `SUM` totals; an owner filter (drop-down) with `COUNTIFS` and `SUMIFS` per owner; AutoFilter on every column |
+| Account Lookup | Type a customer ID, see its row, including its synthetic owner | `XLOOKUP` on the call list, `SUMIFS` on Data |
 | Data | One row per customer per month: order days and revenue | Named ranges `DataCustomer`, `DataMonth`, `DataOrderDays`, `DataRevenue` |
 | Checks | Workbook totals compared with the SQL pipeline | `PASS` only if they agree to the penny |
 
@@ -132,6 +132,30 @@ date and usual gap). Everything a reader acts on is a formula, so changing the
 threshold to 3.0 in Excel immediately changes which accounts say OVERDUE and the
 revenue-at-risk total. The tests do exactly that in LibreOffice and check the
 result.
+
+## Account owners (synthetic)
+
+A sales team splits its call book by owner, so each rep calls their own
+accounts. The source data has no sales reps, so the workbook makes them up and
+says so: the column header, the Account Lookup row and a note on the Notes sheet
+all read "Owner (synthetic, not in the source data)".
+
+Each account gets one of five invented names (Ana Brightwater, Bram Oakley,
+Cleo Marsh, Dev Hollins, Esme Varga). The choice uses a hash of the customer
+ID: a fixed scrambling of the text "owner:" plus the ID into a long number
+(SHA-256). The same ID always gives the same number, so a customer keeps the
+same owner every week, whatever the date or the order of the list. Take the
+first 8 hexadecimal digits of that number, divide by 5 and keep the remainder:
+0 is Ana, 1 Bram, 2 Cleo, 3 Dev, 4 Esme.
+
+By hand for customer 16175: the first 8 digits are `9ce6a67d`. Since 16 leaves
+1 over when divided by 5, the remainder of a hexadecimal number divided by 5 is
+the remainder of the sum of its digits: 9 + 12 + 14 + 6 + 10 + 6 + 7 + 13 = 77,
+and 77 leaves 2, so the owner is **Cleo Marsh**.
+
+On the Call List, choose an owner in the yellow "Owner filter" cell to see that
+owner's overdue count and revenue at risk; "All" shows the whole list. The
+AutoFilter arrow on the owner column hides the other owners' rows.
 
 ## How the formulas are tested without Excel
 

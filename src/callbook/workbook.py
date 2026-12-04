@@ -16,6 +16,9 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.workbook.defined_name import DefinedName
+from openpyxl.worksheet.datavalidation import DataValidation
+
+from .owners import ALL_OWNERS, OWNER_LABEL, OWNERS, owner_for
 
 DEFAULT_THRESHOLD = 2.0
 
@@ -85,6 +88,9 @@ def _notes_sheet(wb: Workbook, inputs: BookInputs) -> None:
         ("Whose data", "Public research data from one UK online retailer, 2009-2011. "
                        "Not the data or work of any employer."),
         ("Caution", "No order in a window is not proof that a customer was lost."),
+        (OWNER_LABEL, f"The source has no sales reps. Each account is given one of {len(OWNERS)} "
+                      "made-up names by a hash of its customer ID, so it keeps the same owner on "
+                      "every build. Use it to split the call list, not as a fact about the customer."),
         *inputs.notes,
     ]
     for i, (k, v) in enumerate(rows, start=3):
@@ -149,7 +155,9 @@ CALL_COLUMNS = [
     ("Flag", 11, "CallFlag"),
     ("Revenue last 12 months (GBP)", 15, "CallRevenue12m"),
     ("Revenue at risk (GBP)", 15, "CallAtRisk"),
+    (OWNER_LABEL, 20, "CallOwner"),
 ]
+CALL_LAST_COL = get_column_letter(len(CALL_COLUMNS))
 
 
 def _call_list_sheet(wb: Workbook, inputs: BookInputs) -> int:
@@ -163,7 +171,23 @@ def _call_list_sheet(wb: Workbook, inputs: BookInputs) -> int:
     ws["F2"].number_format = MONEY_FMT
     ws["H2"] = "Threshold"
     ws["I2"] = "=OverdueThreshold"
-    for ref in ("A2", "E2", "H2"):
+    # Owner filter: pick one synthetic owner to see that owner's share of the totals.
+    ws["A3"] = "Owner filter (synthetic)"
+    ws["C3"] = ALL_OWNERS
+    ws["C3"].fill = INPUT_FILL
+    _name(wb, "OwnerFilter", ws.title, "$C$3")
+    choices = DataValidation(type="list", formula1='"' + ",".join((ALL_OWNERS, *OWNERS)) + '"',
+                             allow_blank=False)
+    choices.add("C3")
+    ws.add_data_validation(choices)
+    ws["E3"] = "Owner's revenue at risk"
+    ws["F3"] = '=IF(OwnerFilter="All",SUM(CallAtRisk),SUMIFS(CallAtRisk,CallOwner,OwnerFilter))'
+    ws["F3"].number_format = MONEY_FMT
+    ws["H3"] = "Owner's overdue"
+    ws["I3"] = ('=IF(OwnerFilter="All",COUNTIF(CallFlag,"OVERDUE"),'
+                'COUNTIFS(CallFlag,"OVERDUE",CallOwner,OwnerFilter))')
+    ws["K3"] = OWNER_LABEL + ": made-up names, see Notes."
+    for ref in ("A2", "E2", "H2", "A3", "E3", "H3"):
         ws[ref].font = Font(bold=True)
 
     _header(ws, 4, [c[0] for c in CALL_COLUMNS], [c[1] for c in CALL_COLUMNS])
@@ -184,13 +208,14 @@ def _call_list_sheet(wb: Workbook, inputs: BookInputs) -> int:
             f'DataMonth,">="&WindowStart,DataMonth,"<="&AsOfDate)'
         )).number_format = MONEY_FMT
         ws.cell(row=r, column=11, value=f'=IF(I{r}="OVERDUE",J{r},0)').number_format = MONEY_FMT
+        ws.cell(row=r, column=12, value=owner_for(a.customer_id))
     last = CALL_FIRST_ROW + len(inputs.accounts) - 1
     for col, (_, _, name) in enumerate(CALL_COLUMNS, start=1):
         if name:
             letter = get_column_letter(col)
             _name(wb, name, ws.title, f"${letter}${CALL_FIRST_ROW}:${letter}${last}")
     ws.freeze_panes = f"C{CALL_FIRST_ROW}"
-    ws.auto_filter.ref = f"A4:K{last}"
+    ws.auto_filter.ref = f"A4:{CALL_LAST_COL}{last}"
     return last
 
 
@@ -198,6 +223,7 @@ LOOKUP_FIELDS = [
     # label, formula, number format
     ("Rank on call list", '=_xlfn.XLOOKUP(LookupCustomer,CallCustomer,\'Call List\'!$A${f}:$A${l},"not on call list")', "0"),
     ("Country", '=_xlfn.XLOOKUP(LookupCustomer,CallCustomer,CallCountry,"not on call list")', "@"),
+    (OWNER_LABEL, '=_xlfn.XLOOKUP(LookupCustomer,CallCustomer,CallOwner,"")', "@"),
     ("Order days", '=_xlfn.XLOOKUP(LookupCustomer,CallCustomer,CallOrders,"")', "0"),
     ("Last order", '=_xlfn.XLOOKUP(LookupCustomer,CallCustomer,CallLastOrder,"")', DATE_FMT),
     ("Usual gap (days)", '=_xlfn.XLOOKUP(LookupCustomer,CallCustomer,CallUsualGap,"")', "0.0"),
@@ -214,7 +240,7 @@ def _lookup_sheet(wb: Workbook, inputs: BookInputs, call_last: int) -> None:
     ws = wb.create_sheet("Account Lookup")
     ws["A1"] = "Account lookup (type a customer ID in the yellow cell)"
     ws["A1"].font = TITLE_FONT
-    ws.column_dimensions["A"].width = 36
+    ws.column_dimensions["A"].width = 42
     ws.column_dimensions["B"].width = 18
     ws["A3"] = "Customer ID"
     ws["A3"].font = Font(bold=True)
@@ -240,7 +266,7 @@ def _checks_sheet(wb: Workbook, inputs: BookInputs, call_last: int) -> None:
         ("Data sheet order days", "=SUM(DataOrderDays)", e["order_days"], "0"),
         ("Accounts on call list", "=COUNTA(CallCustomer)", e["scorable_accounts"], "0"),
         ("Call list revenue last 12 months (GBP)", "=SUM(CallRevenue12m)", e["scorable_revenue_12m"], MONEY_FMT),
-        ("Error values on call list", f"=SUMPRODUCT(--ISERROR('Call List'!A{CALL_FIRST_ROW}:K{call_last}))", 0, "0"),
+        ("Error values on call list", f"=SUMPRODUCT(--ISERROR('Call List'!A{CALL_FIRST_ROW}:{CALL_LAST_COL}{call_last}))", 0, "0"),
     ]
     first = 4
     for r, (label, formula, expected, fmt) in enumerate(checks, start=first):

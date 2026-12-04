@@ -66,7 +66,7 @@ def test_lookup_uses_xlookup_with_excel_prefix(built):
     _, wb = built
     formulas = [c.value for c in wb["Account Lookup"]["B"] if isinstance(c.value, str)]
     xl = [f for f in formulas if "XLOOKUP" in f]
-    assert len(xl) == 9
+    assert len(xl) == 10
     # Without the _xlfn. prefix desktop Excel shows #NAME? for newer functions.
     assert all("_xlfn.XLOOKUP(" in f for f in xl)
 

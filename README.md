@@ -39,6 +39,9 @@ in a workbook the team can open, filter and trust.
    not scored.
 4. **Workbook** with openpyxl. Python writes inputs; every number a reader acts
    on is a formula. Changing the threshold cell reflows the flags and totals.
+   The source has no sales reps, so each account gets a made-up owner from a
+   fixed list of five names, chosen by a hash of its customer ID. Every sheet
+   that shows it labels it "Owner (synthetic, not in the source data)".
 5. **Check** by recalculating the workbook in headless LibreOffice and comparing
    its formula results with SQL and plain Python.
 
@@ -69,6 +72,7 @@ flowchart LR
 | `clean.py` + `sql/clean.sql` | classify every line; report counts that reconcile |
 | `cadence.py` + `sql/cadence.sql` | per-account rhythm as of a cutoff, no later orders used |
 | `pipeline.py` | run the steps and gather the workbook inputs |
+| `owners.py` | assign each account a synthetic owner by a hash of its customer ID |
 | `workbook.py` | write sheets, formulas, named ranges and check cells |
 | `recalc.py` | recalculate a workbook with LibreOffice headless |
 | `bench.py` | time each stage |
@@ -108,6 +112,21 @@ The workbook has 25,424 account-month Data rows and 3,154 scored accounts. As of
 of trailing 12-month revenue between them. Customer 12346, second on the list
 when revenue was gross (GBP 77,183.60 from one order of 74,215 units cancelled
 16 minutes later), is no longer scored: without that order it has 2 order days.
+
+Synthetic owners on the same call list (the five names are made up; the split
+comes from a hash, not from any territory in the data):
+
+| Owner (synthetic) | Accounts | Overdue | Revenue at risk (GBP) |
+|---|---:|---:|---:|
+| Ana Brightwater | 648 | 153 | 114,789.87 |
+| Bram Oakley | 658 | 161 | 94,142.81 |
+| Cleo Marsh | 645 | 169 | 114,086.40 |
+| Dev Hollins | 608 | 142 | 119,335.21 |
+| Esme Varga | 595 | 163 | 222,153.20 |
+| **Total** | **3,154** | **788** | **664,507.49** |
+
+The hash splits accounts evenly but not revenue: Esme Varga's share is high
+mostly because of customer 14156 (GBP 113,371.16, first on the list).
 
 `callbook check` recalculates the committed workbook in LibreOffice 26.8 and
 reads the Checks sheet: all 6 checks pass, including Data revenue
@@ -171,6 +190,8 @@ LibreOffice and requires them.
 - The rule has not been backtested yet, so there is no claim that it beats the
   flat 90-day rule.
 - "No order in a window" is not proof that a customer was lost.
+- Account owners are synthetic. A real team would split accounts by territory,
+  size or relationship; a hash split balances account counts, not revenue.
 - Formulas are verified in LibreOffice. The workbook uses the `_xlfn.` prefix
   Excel expects for XLOOKUP, but behaviour in desktop Excel has not been
   confirmed by hand.
