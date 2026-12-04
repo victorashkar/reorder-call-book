@@ -40,6 +40,10 @@ def test_committed_artifact_matches_its_build_record():
     assert record["raw_lines"] == 1067371
     ws = wb["Data"]
     assert ws.max_row - 1 == record["account_months"]
+    # 41 countries on the Summary, one row each, between the header and "All countries".
+    summary = [r[0] for r in wb["Summary"].iter_rows(min_row=6, max_col=1, values_only=True)]
+    assert summary.index("All countries") == 41
+    assert summary[0] == "United Kingdom"
     dn = wb.defined_names["CallCustomer"]
     (_, ref), = dn.destinations
     first, last = ref.replace("$", "").replace("B", "").split(":")
@@ -65,7 +69,8 @@ def test_cancelled_order_of_12346_is_off_the_committed_call_list():
 def test_committed_artifact_checks_pass(soffice, capsys):
     assert main(["check", str(ARTIFACT)]) == 0
     text = capsys.readouterr().out
-    assert text.count("PASS") == 7 and "FAIL" not in text
+    assert text.count("PASS") == 8 and "FAIL" not in text  # 7 checks + "All checks"
+    assert "Summary sheet grand total revenue (GBP)" in text
 
 
 def test_bench_reports_every_stage(capsys):

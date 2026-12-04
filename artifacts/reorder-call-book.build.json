@@ -20,13 +20,14 @@
     "cancellation_unmatched": 1585,
     "cancelled_in_full": 6029
   },
-  "account_months": 25424,
+  "account_months": 25431,
   "call_list_accounts": 3154,
   "expected_totals": {
     "revenue_total": 16338173.31,
-    "account_months": 25424,
+    "account_months": 25431,
     "order_days": 32702,
     "scorable_accounts": 3154,
-    "scorable_revenue_12m": 7033634.6
+    "scorable_revenue_12m": 7033634.6,
+    "summary_revenue_total": 16338173.31
   }
 }
