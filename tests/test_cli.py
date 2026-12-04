@@ -69,8 +69,9 @@ def test_cancelled_order_of_12346_is_off_the_committed_call_list():
 def test_committed_artifact_checks_pass(soffice, capsys):
     assert main(["check", str(ARTIFACT)]) == 0
     text = capsys.readouterr().out
-    assert text.count("PASS") == 8 and "FAIL" not in text  # 7 checks + "All checks"
+    assert text.count("PASS") == 9 and "FAIL" not in text  # 8 checks + "All checks"
     assert "Summary sheet grand total revenue (GBP)" in text
+    assert "Pivot table grand total revenue (GBP)" in text
 
 
 def test_bench_reports_every_stage(capsys):

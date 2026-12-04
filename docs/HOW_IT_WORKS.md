@@ -125,8 +125,9 @@ same-day reorder cannot create a gap of 0 days.
 | Call List | One row per scored account, overdue accounts first by revenue, with a synthetic owner | Live formulas: `=AsOfDate-E5`, `=G5/F5`, `=IF(H5>=OverdueThreshold,"OVERDUE","")`, `SUMIFS` over the Data sheet, `COUNTIF` and `SUM` totals; an owner filter (drop-down) with `COUNTIFS` and `SUMIFS` per owner; AutoFilter on every column |
 | Account Lookup | Type a customer ID, see its row, including its synthetic owner | `XLOOKUP` on the call list, `SUMIFS` on Data |
 | Summary | Revenue by country and month; the call list by country (accounts, overdue, revenue at risk) | `SUMIFS` and `COUNTIFS` over named ranges; grand total named `SummaryRevenueTotal` |
+| Pivot | The same revenue by country and month, as a native pivot table | Pivot cache over the whole Data range, refreshed when the file opens; country in Rows, month in Columns, Sum of Revenue in Values |
 | Data | One row per customer per month per country: order days and revenue | Named ranges `DataCustomer`, `DataMonth`, `DataOrderDays`, `DataRevenue`, `DataCountry` |
-| Checks | Workbook totals compared with the SQL pipeline | `PASS` only if they agree to the penny |
+| Checks | Workbook totals compared with the SQL pipeline | `PASS` only if they agree to the penny; the pivot total is read with `GETPIVOTDATA` |
 
 Python writes only the inputs (the monthly Data rows, each account's last order
 date and usual gap, and the country and month labels on the Summary). Everything a reader acts on is a formula, so changing the
@@ -176,6 +177,54 @@ GBP 10 from Germany in January and two GBP 2.50 orders from Belgium in March.
 February has no orders but still gets a column, so a quiet month shows as 0
 instead of disappearing. On the call-list table customer B counts under
 Belgium, its main country (two lines against one from Germany).
+
+## The same totals as a pivot table (the Pivot sheet)
+
+The Summary answers the question with formulas someone wrote cell by cell. A
+pivot table answers it the way most analysts do it in Excel: Insert >
+PivotTable on the Data sheet, drag Country to Rows, Month to Columns and
+Revenue to Values (Sum). The Pivot sheet is that pivot table, built by the
+code instead of by hand, so it can be filtered, re-sorted, pivoted the other
+way round like one made by hand.
+
+A pivot table is not a grid of formulas. Inside the .xlsx file (a zip of XML
+files) it is three parts:
+
+| Part | What it holds |
+|---|---|
+| Pivot cache definition | Where the source is (`Data!A1:E25432` on the full data: the header row and every Data row) and one field per Data column, named after its header. For the grouping fields it lists each distinct value once: 41 countries, 25 months. It is marked "refresh on load". |
+| Pivot cache records | A copy of every Data row (25,431). Country and month are stored as positions in those lists, the other columns as numbers. |
+| Pivot table definition | Country is the row field, month the column field, "Sum of Revenue (GBP)" the value, and where the table sits on the Pivot sheet. |
+
+"Refresh" means: read the source range again, rebuild the cache, redraw the
+table. Because the cache says refresh on load, a spreadsheet program that
+supports it rebuilds the pivot from the Data sheet every time the file opens,
+so the pivot cannot quietly show older numbers than the Data sheet. The code
+also writes the numbers a refreshed pivot would show into the cells, so a
+program that does not rebuild pivots still shows them.
+
+Two differences from the Summary are normal for a pivot: a country-month with
+no sales is blank rather than 0, and a month with no sales at all has no
+column. In the hand example above the pivot has columns for January and March
+only, France shows 30.00 and 30.00, Germany 10.00 in January and a blank in
+March, Belgium 5.00 in March, and the grand total is 75.00. A test checks
+exactly that.
+
+The Checks sheet reads the pivot's grand total with
+
+    =GETPIVOTDATA("Sum of Revenue (GBP)", Pivot!$A$5)
+
+the standard Excel way to pull a number out of a pivot, and compares it with
+the SQL total. The tests go further: they unzip the file and check that the
+three parts are there and linked to each other, that the source range covers
+every Data row, that the field names are the Data headers and that the cached
+records add up to the SQL revenue total. Then they empty the pivot cells in a
+copy and open it in LibreOffice, which rebuilds the table from the definition;
+every rebuilt cell must match SQL.
+
+Not checked yet: opening and refreshing the file in desktop Excel. LibreOffice
+handles it, but Excel is stricter about pivot files, and that will only be
+claimed once someone has done it by hand.
 
 ## Account owners (synthetic)
 

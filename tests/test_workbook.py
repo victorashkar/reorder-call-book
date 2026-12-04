@@ -27,8 +27,8 @@ def _ref(wb, name):
 
 def test_sheets_in_order(built):
     _, wb = built
-    assert wb.sheetnames == ["Notes", "Assumptions", "Call List", "Account Lookup", "Summary", "Data",
-                            "Checks"]
+    assert wb.sheetnames == ["Notes", "Assumptions", "Call List", "Account Lookup", "Summary", "Pivot",
+                            "Data", "Checks"]
     assert wb.active.title == "Call List"
 
 

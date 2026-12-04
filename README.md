@@ -4,7 +4,8 @@ A Python package that turns real public order lines into an Excel call book for
 a sales team: which accounts have gone quiet for longer than their own usual gap
 between orders, ranked by the revenue at risk. The workbook is the product. Its
 answers are live Excel formulas (SUMIFS, XLOOKUP, COUNTIF, EDATE) over named
-ranges, with a Checks sheet that reconciles it to the SQL pipeline to the penny.
+ranges, plus a native pivot table of revenue by country and month, with a Checks
+sheet that reconciles it to the SQL pipeline to the penny.
 
 The data is the public UCI Online Retail II dataset (one UK online retailer,
 2009 to 2011, CC BY 4.0). It is not any employer's data or work. Small test
@@ -44,7 +45,10 @@ in a workbook the team can open, filter and trust.
    that shows it labels it "Owner (synthetic, not in the source data)". A
    Summary sheet totals revenue by country and month, and the call list by
    country, with SUMIFS and COUNTIFS.
-5. **Check** by recalculating the workbook in headless LibreOffice and comparing
+5. **Pivot** with openpyxl's pivot objects: a native pivot table over the whole
+   Data range (country down, month across, sum of revenue), with its pivot
+   cache set to refresh when the file opens.
+6. **Check** by recalculating the workbook in headless LibreOffice and comparing
    its formula results with SQL and plain Python.
 
 `docs/HOW_IT_WORKS.md` explains the rule and works one real account by hand.
@@ -61,6 +65,8 @@ flowchart LR
     CLEAN --> CAD[cadence.sql<br/>median gap, overdue ratio,<br/>12-month revenue]
     CAD --> PIPE[pipeline: gather inputs,<br/>call order, expected totals]
     PIPE --> WB[workbook.py<br/>formulas, named ranges, checks]
+    PIPE --> PV[pivot.py<br/>pivot cache + table parts]
+    PV --> WB
     WB --> XLSX[artifacts/reorder-call-book.xlsx]
     XLSX -->|recalc.py: LibreOffice headless| VALS[recalculated values]
     VALS --> TESTS[pytest: compare with SQL and Python]
@@ -76,6 +82,7 @@ flowchart LR
 | `pipeline.py` | run the steps and gather the workbook inputs |
 | `owners.py` | assign each account a synthetic owner by a hash of its customer ID |
 | `workbook.py` | write sheets (including the SUMIFS Summary by country), formulas, named ranges and check cells |
+| `pivot.py` | write the pivot cache definition, cache records and pivot table definition over the Data range |
 | `recalc.py` | recalculate a workbook with LibreOffice headless |
 | `bench.py` | time each stage |
 | `cli.py` | `callbook fetch / extract / build / check / bench` |
@@ -151,9 +158,20 @@ Australia's one overdue account has no revenue in the last 12 months. 12
 customers bought from more than one country; 7 customer-months are split
 across two countries, which is why there are 7 more Data rows than before.
 
+The Pivot sheet holds a native pivot table of the same revenue by country and
+month. Its cache covers the whole Data range (`Data!A1:E25432`, 25,431 records,
+five cache fields named after the Data headers) and is marked to refresh when
+the file opens. The pivot shows 535 filled cells: the 41 x 25 grid less the
+country-months with no sales, which a pivot leaves blank and the Summary shows
+as 0. To check that the table is a working pivot and not just cells, the pivot
+area of a copy was emptied and the copy opened in LibreOffice 26.8, which
+rebuilt the table from the pivot definition and the Data sheet: all 535 cells and the grand total
+matched DuckDB `GROUP BY` totals to the penny.
+
 `callbook check` recalculates the committed workbook in LibreOffice 26.8 and
-reads the Checks sheet: all 7 checks pass, including Data revenue and the
-Summary grand total (GBP 16,338,173.31) and call-list 12-month revenue
+reads the Checks sheet: all 8 checks pass, including Data revenue, the
+Summary grand total and the pivot grand total read with `GETPIVOTDATA`
+(each GBP 16,338,173.31), and call-list 12-month revenue
 (GBP 7,033,634.60) equal to the SQL totals to the penny, and 0 error values on
 the call list. Separately, all 1,025 recalculated Summary revenue cells and all
 41 call-list-by-country rows were compared with DuckDB `GROUP BY` totals on the
@@ -164,12 +182,16 @@ median of 5 runs):
 
 | Stage | Extract (18,905 lines) | Full data (1,067,371 lines) |
 |---|---:|---:|
-| load CSV | 0.034 s | 0.228 s |
-| clean (SQL) | 0.037 s | 0.289 s |
-| cadence (SQL) | 0.016 s | 0.078 s |
-| write .xlsx | 0.030 s | 0.918 s |
-| **build total** | **0.118 s** | **1.513 s** (705,519 raw lines/s) |
-| LibreOffice recalculation | 0.888 s | 1.565 s |
+| load CSV | 0.036 s | 0.235 s |
+| clean (SQL) | 0.040 s | 0.281 s |
+| cadence (SQL) | 0.016 s | 0.077 s |
+| write .xlsx | 0.059 s | 1.998 s |
+| **build total** | **0.151 s** | **2.590 s** (412,042 raw lines/s) |
+| LibreOffice recalculation | 1.009 s | 1.713 s |
+
+Writing the pivot cache records (a second copy of all 25,431 Data rows) about
+doubles the time to write the full workbook, and its size goes from 0.93 MB
+to 1.14 MB.
 
 Not measured yet: whether the overdue-ratio rule finds non-returning accounts
 better than the 90-day rule. That backtest is the next piece of work
@@ -223,6 +245,12 @@ LibreOffice and requires them.
 - Formulas are verified in LibreOffice. The workbook uses the `_xlfn.` prefix
   Excel expects for XLOOKUP, but behaviour in desktop Excel has not been
   confirmed by hand.
+- The pivot table is verified by unzipping the file and by LibreOffice, which
+  opens it, rebuilds it and keeps it as a pivot when saving. That desktop Excel
+  opens it without a repair prompt and refreshes it (on open or with Refresh)
+  has not been confirmed yet; nobody has checked it by hand.
+- The pivot's source is the fixed range `Data!A1:E25432`. Rows added below it
+  are not picked up by a refresh unless the source range is changed.
 
 ## Licence
 
