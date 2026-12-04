@@ -1,0 +1,271 @@
+"""Write the call book .xlsx: live formulas, named ranges and check cells.
+
+Python only writes inputs (the Data rows, each account's last order date and
+usual gap) and formulas. Everything a reader acts on (days since last order,
+overdue ratio, flag, trailing revenue, lookups, checks) is an Excel formula, so
+changing the threshold or the as-of date in Excel changes the answer.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
+from openpyxl.workbook.defined_name import DefinedName
+
+DEFAULT_THRESHOLD = 2.0
+
+HEADER_FONT = Font(bold=True, color="FFFFFF")
+HEADER_FILL = PatternFill("solid", fgColor="305496")
+INPUT_FILL = PatternFill("solid", fgColor="FFF2CC")
+TITLE_FONT = Font(bold=True, size=14)
+DATE_FMT = "yyyy-mm-dd"
+MONEY_FMT = "#,##0.00"
+
+CALL_FIRST_ROW = 5  # header on row 4
+
+
+@dataclass(frozen=True)
+class AccountMonth:
+    customer_id: int
+    month_start: dt.date
+    order_days: int
+    revenue: float
+
+
+@dataclass(frozen=True)
+class Account:
+    customer_id: int
+    country: str
+    orders: int
+    last_order: dt.date
+    median_gap_days: float
+
+
+@dataclass
+class BookInputs:
+    as_of: dt.date
+    months: list[AccountMonth]
+    accounts: list[Account]  # scorable accounts, already in call order
+    expected: dict[str, float]  # totals computed in SQL, for the Checks sheet
+    notes: list[tuple[str, str]] = field(default_factory=list)
+    threshold: float = DEFAULT_THRESHOLD
+    min_orders: int = 3
+
+
+def _name(wb: Workbook, name: str, sheet: str, ref: str) -> None:
+    wb.defined_names[name] = DefinedName(name, attr_text=f"'{sheet}'!{ref}")
+
+
+def _header(ws, row: int, labels: list[str], widths: list[int]) -> None:
+    for col, (label, width) in enumerate(zip(labels, widths), start=1):
+        cell = ws.cell(row=row, column=col, value=label)
+        cell.font = HEADER_FONT
+        cell.fill = HEADER_FILL
+        cell.alignment = Alignment(wrap_text=True, vertical="center")
+        ws.column_dimensions[get_column_letter(col)].width = width
+
+
+def _notes_sheet(wb: Workbook, inputs: BookInputs) -> None:
+    ws = wb.active
+    ws.title = "Notes"
+    ws["A1"] = "Reorder call book"
+    ws["A1"].font = TITLE_FONT
+    ws.column_dimensions["A"].width = 34
+    ws.column_dimensions["B"].width = 100
+    rows = [
+        ("What this is", "Accounts judged against their own ordering rhythm: days since last order "
+                         "divided by the account's median gap between order days."),
+        ("Data", "UCI Online Retail II (Chen, D., 2012), CC BY 4.0, "
+                 "https://archive.ics.uci.edu/dataset/502/online+retail+ii"),
+        ("Whose data", "Public research data from one UK online retailer, 2009-2011. "
+                       "Not the data or work of any employer."),
+        ("Caution", "No order in a window is not proof that a customer was lost."),
+        *inputs.notes,
+    ]
+    for i, (k, v) in enumerate(rows, start=3):
+        ws.cell(row=i, column=1, value=k).font = Font(bold=True)
+        ws.cell(row=i, column=2, value=v).alignment = Alignment(wrap_text=True)
+
+
+def _assumptions_sheet(wb: Workbook, inputs: BookInputs) -> None:
+    ws = wb.create_sheet("Assumptions")
+    ws["A1"] = "Assumptions (yellow cells can be changed)"
+    ws["A1"].font = TITLE_FONT
+    ws.column_dimensions["A"].width = 36
+    ws.column_dimensions["B"].width = 14
+    ws.column_dimensions["C"].width = 80
+    rows = [
+        ("As-of date", inputs.as_of, DATE_FMT, "AsOfDate", True,
+         "Days since last order are counted to this date."),
+        ("Overdue threshold (x usual gap)", inputs.threshold, "0.00", "OverdueThreshold", True,
+         "An account is OVERDUE when days since last order / usual gap >= this."),
+        ("Minimum order days to score", inputs.min_orders, "0", "MinOrders", False,
+         "Applied when the book was built: accounts with fewer order days are left off."),
+        ("Trailing 12-month window starts", "=EDATE(DATE(YEAR(AsOfDate),MONTH(AsOfDate),1),-11)",
+         DATE_FMT, "WindowStart", False,
+         "The as-of month and the 11 months before it."),
+    ]
+    for r, (label, value, fmt, name, editable, note) in enumerate(rows, start=3):
+        ws.cell(row=r, column=1, value=label)
+        cell = ws.cell(row=r, column=2, value=value)
+        cell.number_format = fmt
+        if editable:
+            cell.fill = INPUT_FILL
+        ws.cell(row=r, column=3, value=note)
+        _name(wb, name, ws.title, f"$B${r}")
+
+
+def _data_sheet(wb: Workbook, inputs: BookInputs) -> int:
+    ws = wb.create_sheet("Data")
+    _header(ws, 1, ["Customer ID", "Month", "Order days", "Revenue (GBP)"], [13, 12, 11, 15])
+    for r, m in enumerate(inputs.months, start=2):
+        ws.cell(row=r, column=1, value=m.customer_id)
+        ws.cell(row=r, column=2, value=m.month_start).number_format = DATE_FMT
+        ws.cell(row=r, column=3, value=m.order_days)
+        ws.cell(row=r, column=4, value=m.revenue).number_format = MONEY_FMT
+    last = len(inputs.months) + 1
+    ws.freeze_panes = "A2"
+    for name, col in [("DataCustomer", "A"), ("DataMonth", "B"),
+                      ("DataOrderDays", "C"), ("DataRevenue", "D")]:
+        _name(wb, name, ws.title, f"${col}$2:${col}${last}")
+    return last
+
+
+CALL_COLUMNS = [
+    # header, width, named range
+    ("Rank", 6, None),
+    ("Customer ID", 12, "CallCustomer"),
+    ("Country", 18, "CallCountry"),
+    ("Order days", 9, "CallOrders"),
+    ("Last order", 12, "CallLastOrder"),
+    ("Usual gap (days, median)", 12, "CallUsualGap"),
+    ("Days since last order", 11, "CallDaysSince"),
+    ("Overdue ratio", 10, "CallRatio"),
+    ("Flag", 11, "CallFlag"),
+    ("Revenue last 12 months (GBP)", 15, "CallRevenue12m"),
+    ("Revenue at risk (GBP)", 15, "CallAtRisk"),
+]
+
+
+def _call_list_sheet(wb: Workbook, inputs: BookInputs) -> int:
+    ws = wb.create_sheet("Call List")
+    ws["A1"] = "Call list: accounts past their own usual ordering gap"
+    ws["A1"].font = TITLE_FONT
+    ws["A2"] = "Overdue accounts"
+    ws["C2"] = '=COUNTIF(CallFlag,"OVERDUE")'
+    ws["E2"] = "Revenue at risk"
+    ws["F2"] = "=SUM(CallAtRisk)"
+    ws["F2"].number_format = MONEY_FMT
+    ws["H2"] = "Threshold"
+    ws["I2"] = "=OverdueThreshold"
+    for ref in ("A2", "E2", "H2"):
+        ws[ref].font = Font(bold=True)
+
+    _header(ws, 4, [c[0] for c in CALL_COLUMNS], [c[1] for c in CALL_COLUMNS])
+    ws.row_dimensions[4].height = 45
+    for i, a in enumerate(inputs.accounts):
+        r = CALL_FIRST_ROW + i
+        ws.cell(row=r, column=1, value=i + 1)
+        ws.cell(row=r, column=2, value=a.customer_id)
+        ws.cell(row=r, column=3, value=a.country)
+        ws.cell(row=r, column=4, value=a.orders)
+        ws.cell(row=r, column=5, value=a.last_order).number_format = DATE_FMT
+        ws.cell(row=r, column=6, value=a.median_gap_days).number_format = "0.0"
+        ws.cell(row=r, column=7, value=f"=AsOfDate-E{r}").number_format = "0"
+        ws.cell(row=r, column=8, value=f'=IF(F{r}>0,G{r}/F{r},"")').number_format = "0.00"
+        ws.cell(row=r, column=9, value=f'=IF(H{r}>=OverdueThreshold,"OVERDUE","")')
+        ws.cell(row=r, column=10, value=(
+            f'=SUMIFS(DataRevenue,DataCustomer,B{r},'
+            f'DataMonth,">="&WindowStart,DataMonth,"<="&AsOfDate)'
+        )).number_format = MONEY_FMT
+        ws.cell(row=r, column=11, value=f'=IF(I{r}="OVERDUE",J{r},0)').number_format = MONEY_FMT
+    last = CALL_FIRST_ROW + len(inputs.accounts) - 1
+    for col, (_, _, name) in enumerate(CALL_COLUMNS, start=1):
+        if name:
+            letter = get_column_letter(col)
+            _name(wb, name, ws.title, f"${letter}${CALL_FIRST_ROW}:${letter}${last}")
+    ws.freeze_panes = f"C{CALL_FIRST_ROW}"
+    ws.auto_filter.ref = f"A4:K{last}"
+    return last
+
+
+LOOKUP_FIELDS = [
+    # label, formula, number format
+    ("Rank on call list", '=_xlfn.XLOOKUP(LookupCustomer,CallCustomer,\'Call List\'!$A${f}:$A${l},"not on call list")', "0"),
+    ("Country", '=_xlfn.XLOOKUP(LookupCustomer,CallCustomer,CallCountry,"not on call list")', "@"),
+    ("Order days", '=_xlfn.XLOOKUP(LookupCustomer,CallCustomer,CallOrders,"")', "0"),
+    ("Last order", '=_xlfn.XLOOKUP(LookupCustomer,CallCustomer,CallLastOrder,"")', DATE_FMT),
+    ("Usual gap (days)", '=_xlfn.XLOOKUP(LookupCustomer,CallCustomer,CallUsualGap,"")', "0.0"),
+    ("Days since last order", '=_xlfn.XLOOKUP(LookupCustomer,CallCustomer,CallDaysSince,"")', "0"),
+    ("Overdue ratio", '=_xlfn.XLOOKUP(LookupCustomer,CallCustomer,CallRatio,"")', "0.00"),
+    ("Flag", '=_xlfn.XLOOKUP(LookupCustomer,CallCustomer,CallFlag,"")', "@"),
+    ("Revenue last 12 months (GBP)", '=_xlfn.XLOOKUP(LookupCustomer,CallCustomer,CallRevenue12m,"")', MONEY_FMT),
+    ("Revenue, all months in Data (GBP)", "=SUMIFS(DataRevenue,DataCustomer,LookupCustomer)", MONEY_FMT),
+    ("Order days, all months in Data", "=SUMIFS(DataOrderDays,DataCustomer,LookupCustomer)", "0"),
+]
+
+
+def _lookup_sheet(wb: Workbook, inputs: BookInputs, call_last: int) -> None:
+    ws = wb.create_sheet("Account Lookup")
+    ws["A1"] = "Account lookup (type a customer ID in the yellow cell)"
+    ws["A1"].font = TITLE_FONT
+    ws.column_dimensions["A"].width = 36
+    ws.column_dimensions["B"].width = 18
+    ws["A3"] = "Customer ID"
+    ws["A3"].font = Font(bold=True)
+    ws["B3"] = inputs.accounts[0].customer_id if inputs.accounts else None
+    ws["B3"].fill = INPUT_FILL
+    _name(wb, "LookupCustomer", ws.title, "$B$3")
+    for r, (label, formula, fmt) in enumerate(LOOKUP_FIELDS, start=5):
+        ws.cell(row=r, column=1, value=label)
+        cell = ws.cell(row=r, column=2,
+                       value=formula.replace("{f}", str(CALL_FIRST_ROW)).replace("{l}", str(call_last)))
+        cell.number_format = fmt
+
+
+def _checks_sheet(wb: Workbook, inputs: BookInputs, call_last: int) -> None:
+    ws = wb.create_sheet("Checks")
+    ws["A1"] = "Checks: workbook totals against the SQL pipeline"
+    ws["A1"].font = TITLE_FONT
+    _header(ws, 3, ["Check", "Workbook", "Expected (SQL)", "Difference", "Result"], [44, 16, 16, 12, 10])
+    e = inputs.expected
+    checks = [
+        ("Data sheet revenue total (GBP)", "=SUM(DataRevenue)", e["revenue_total"], MONEY_FMT),
+        ("Data sheet account-month rows", "=COUNTA(DataCustomer)", e["account_months"], "0"),
+        ("Data sheet order days", "=SUM(DataOrderDays)", e["order_days"], "0"),
+        ("Accounts on call list", "=COUNTA(CallCustomer)", e["scorable_accounts"], "0"),
+        ("Call list revenue last 12 months (GBP)", "=SUM(CallRevenue12m)", e["scorable_revenue_12m"], MONEY_FMT),
+        ("Error values on call list", f"=SUMPRODUCT(--ISERROR('Call List'!A{CALL_FIRST_ROW}:K{call_last}))", 0, "0"),
+    ]
+    first = 4
+    for r, (label, formula, expected, fmt) in enumerate(checks, start=first):
+        ws.cell(row=r, column=1, value=label)
+        ws.cell(row=r, column=2, value=formula).number_format = fmt
+        ws.cell(row=r, column=3, value=expected).number_format = fmt
+        ws.cell(row=r, column=4, value=f"=ROUND(B{r}-C{r},2)").number_format = fmt
+        ws.cell(row=r, column=5, value=f'=IF(ABS(D{r})<0.005,"PASS","FAIL")')
+    last = first + len(checks) - 1
+    ws.cell(row=last + 2, column=1, value="All checks").font = Font(bold=True)
+    ws.cell(row=last + 2, column=5,
+            value=f'=IF(COUNTIF(E{first}:E{last},"PASS")={len(checks)},"PASS","FAIL")').font = Font(bold=True)
+    _name(wb, "ChecksAll", ws.title, f"$E${last + 2}")
+
+
+def write_book(inputs: BookInputs, path: Path) -> Path:
+    wb = Workbook()
+    _notes_sheet(wb, inputs)
+    _assumptions_sheet(wb, inputs)
+    call_last = _call_list_sheet(wb, inputs)
+    _lookup_sheet(wb, inputs, call_last)
+    _data_sheet(wb, inputs)
+    _checks_sheet(wb, inputs, call_last)
+    # Open on the call list.
+    wb.active = wb.sheetnames.index("Call List")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(path)
+    return path
