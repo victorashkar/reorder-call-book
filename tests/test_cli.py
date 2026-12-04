@@ -46,6 +46,21 @@ def test_committed_artifact_matches_its_build_record():
     assert int(last) - int(first) + 1 == record["call_list_accounts"]
 
 
+def test_cancelled_order_of_12346_is_off_the_committed_call_list():
+    # Customer 12346's 74,215-unit order of 2011-01-18 was cancelled 16 minutes
+    # later. Netted, it leaves 2 order days (2010-03-02 and 2010-06-28), fewer
+    # than the 3 needed to be scored, so the account is not on the call list.
+    wb = load_workbook(ARTIFACT)
+    on_list = {row[0] for row in wb["Call List"].iter_rows(min_row=5, min_col=2, max_col=2,
+                                                          values_only=True)}
+    assert 14156 in on_list
+    assert 12346 not in on_list
+    # Its two remaining orders: 4 x 5.95 + 3.25 = 27.05 and 19 lines x 7.49 = 142.31.
+    data = [r for r in wb["Data"].iter_rows(min_row=2, values_only=True) if r[0] == 12346]
+    assert [(r[1].date().isoformat(), r[3]) for r in data] == [
+        ("2010-03-01", 27.05), ("2010-06-01", 142.31)]
+
+
 @pytest.mark.libreoffice
 def test_committed_artifact_checks_pass(soffice, capsys):
     assert main(["check", str(ARTIFACT)]) == 0
