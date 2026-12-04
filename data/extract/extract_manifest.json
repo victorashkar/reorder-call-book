@@ -1,0 +1,16 @@
+{
+  "extract": "online_retail_ii_extract.csv",
+  "rows": 18905,
+  "customers_with_id": 150,
+  "selection": "customer_id md5 bucket % 40 == 0, plus anonymous invoices with md5 bucket % 200 == 0",
+  "extract_sha256": "12c83fb846a20483eabd5f593d542a7fa4243504daa55b7fbcc209d97f028153",
+  "source_zip_sha256": "572e36277c2390fbfde10664750731e0a86f55e33470d91919085f0408e67bfb",
+  "source_rows_total": 1067371,
+  "source_rows_per_sheet": {
+    "Year 2009-2010": 525461,
+    "Year 2010-2011": 541910
+  },
+  "retrieved_utc": "2026-12-04T08:32:10Z",
+  "source_url": "https://archive.ics.uci.edu/static/public/502/online+retail+ii.zip",
+  "licence": "CC BY 4.0"
+}
