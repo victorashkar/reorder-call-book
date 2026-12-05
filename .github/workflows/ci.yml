@@ -84,5 +84,8 @@ jobs:
       - name: Sensitivity grid on the committed extract (thresholds x windows)
         run: callbook backtest --sensitivity --source data/extract/online_retail_ii_extract.csv --sensitivity-out /tmp/sensitivity-extract.csv
 
+      - name: Usual gap floor sweep on the committed extract
+        run: callbook backtest --floors --source data/extract/online_retail_ii_extract.csv --floor-out /tmp/gap-floor-extract.csv
+
       - name: Benchmark the build on the committed extract
         run: callbook bench --source data/extract/online_retail_ii_extract.csv --runs 3 --recalc

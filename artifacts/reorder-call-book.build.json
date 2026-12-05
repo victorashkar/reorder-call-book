@@ -6,6 +6,7 @@
   "as_of": "2011-12-09",
   "threshold": 2.0,
   "min_orders": 3,
+  "min_gap_days": 14,
   "raw_lines": 1067371,
   "kept_lines": 770567,
   "excluded": {
@@ -29,11 +30,11 @@
     "scorable_accounts": 3154,
     "scorable_revenue_12m": 7033634.6,
     "summary_revenue_total": 16338173.31,
-    "backtest_precision_cadence": 0.5559455901711277,
+    "backtest_precision_cadence": 0.5634050021939447,
     "backtest_precision_flat": 0.6281263712154453,
-    "backtest_recall_cadence": 0.4200232057019725,
+    "backtest_recall_cadence": 0.42565887618100445,
     "backtest_recall_flat": 0.4745566053373115,
-    "backtest_revenue_cadence": 0.41801159964458356,
+    "backtest_revenue_cadence": 0.42222855453027425,
     "backtest_revenue_flat": 0.38372616800245757
   }
 }

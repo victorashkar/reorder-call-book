@@ -161,3 +161,35 @@ def test_committed_sensitivity_csv_matches_the_committed_sheet():
     # The list never gets longer as the threshold rises.
     lengths = [int(r["flagged"]) for r in rows if r["window_days"] == "90"]
     assert lengths == sorted(lengths, reverse=True)
+
+
+def test_committed_gap_floor_sweep_backs_the_default_and_the_book():
+    """artifacts/backtest-gap-floor.csv (full data, 90-day window) is where the default
+    floor came from: of the floors tried, 14 days captures the most non-returning
+    revenue at equal list length, and it is more precise than no floor. The committed
+    workbook was built with that floor, so its Backtest sheet must hold the same counts."""
+    import csv
+    import datetime as dt
+
+    from callbook.cadence import DEFAULT_MIN_GAP
+
+    with open(ARTIFACT.parent / "backtest-gap-floor.csv") as fh:
+        rows = {float(r["min_gap_days"]): r for r in csv.DictReader(fh)}
+    assert sorted(rows) == [0, 3, 7, 10, 14, 21, 28]
+    best = max(rows, key=lambda f: float(rows[f]["revenue_captured_cadence"]))
+    assert best == DEFAULT_MIN_GAP == 14
+    assert float(rows[14]["precision_cadence"]) > float(rows[0]["precision_cadence"])
+    assert len({r["list_length"] for r in rows.values()}) == 1  # no floor changes N
+
+    record = json.loads((ARTIFACT.parent / "reorder-call-book.build.json").read_text())
+    assert record["min_gap_days"] == DEFAULT_MIN_GAP
+    wb = load_workbook(ARTIFACT)
+    assert wb["Assumptions"]["B5"].value == DEFAULT_MIN_GAP
+    bt = wb["Backtest"]
+    full = [r for r in bt.iter_rows(min_row=6, max_col=12, values_only=True)
+            if isinstance(r[0], dt.datetime) and r[2] == "yes"]
+    assert len(full) == int(rows[14]["cutoffs_pooled"]) == 15
+    assert sum(r[6] for r in full) == int(rows[14]["list_length"])
+    assert sum(r[8] for r in full) == int(rows[14]["cadence_no_order"])
+    assert sum(r[9] for r in full) == int(rows[14]["flat_no_order"])
+    assert round(sum(r[10] for r in full), 2) == float(rows[14]["cadence_revenue_no_order"])
