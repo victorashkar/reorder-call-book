@@ -127,8 +127,9 @@ same-day reorder cannot create a gap of 0 days.
 | Summary | Revenue by country and month; the call list by country (accounts, overdue, revenue at risk) | `SUMIFS` and `COUNTIFS` over named ranges; grand total named `SummaryRevenueTotal` |
 | Pivot | The same revenue by country and month, as a native pivot table | Pivot cache over the whole Data range, refreshed when the file opens; country in Rows, month in Columns, Sum of Revenue in Values |
 | Charts | Revenue by month (line) and revenue at risk by country (bar) | Native Excel charts whose series point at Summary formula cells |
+| Backtest | One row per past month-end: how the ratio rule and the 90-day rule did, and a chart of their precision | Counts written by Python; precision, recall and revenue captured as formulas; pooled row with `SUMIFS`; native line chart over the sheet's cells |
 | Data | One row per customer per month per country: order days and revenue | Named ranges `DataCustomer`, `DataMonth`, `DataOrderDays`, `DataRevenue`, `DataCountry` |
-| Checks | Workbook totals compared with the SQL pipeline | `PASS` only if they agree to the penny; the pivot total is read with `GETPIVOTDATA` |
+| Checks | Workbook totals compared with the SQL pipeline, and the pooled backtest rates compared with Python | `PASS` only if they agree to the penny (rates: to 6 decimals); the pivot total is read with `GETPIVOTDATA`; the backtest rates are recomputed with `SUMPRODUCT` |
 
 Python writes only the inputs (the monthly Data rows, each account's last order
 date and usual gap, and the country and month labels on the Summary). Everything a reader acts on is a formula, so changing the
@@ -435,6 +436,37 @@ quiet for good; the ratio rule finds big accounts sooner but makes more calls
 to customers who would have ordered anyway. A team with few calls to make and
 a focus on revenue might still prefer the ratio; a team judged on catching
 lost customers should not switch on this evidence.
+
+### Seeing it in the workbook (the Backtest sheet)
+
+The same comparison sits on the Backtest sheet, one row per month-end. Read a
+row from left to right:
+
+1. The counts: how many accounts could be scored, how many of them then
+   placed no order in the next 90 days, and the list length N that both
+   rules get.
+2. For each list, how many of its N accounts placed no order (the "hits"),
+   and their trailing 12-month revenue.
+3. The rates, all formulas: precision = hits / N, recall = hits / all
+   accounts with no order, revenue captured = hits' revenue / revenue of all
+   accounts with no order.
+
+Take the first row, 2010-06-30. The 90-day list has N = 77 accounts. 28 of
+the ratio list's 77 placed no order, so its precision is 28 / 77 = 36.4%; 38
+of the 90-day list's 77 did, 38 / 77 = 49.4%. 243 scorable accounts placed
+no order, so recall is 28 / 243 = 11.5% against 38 / 243 = 15.6%.
+
+The pooled row adds up the counts of the 15 rows whose window is complete
+before dividing: 5,068 / 9,116 = 55.6% for the ratio rule and
+5,726 / 9,116 = 62.8% for the 90-day rule. Adding first and then dividing
+gives a busy month more weight than a quiet one, which is what a team making
+all those calls would feel. The 2011-09-30 row is left out because its
+window runs past the end of the data.
+
+The chart under the table draws the two precision columns and the base rate
+(the precision of a list picked at random) by month-end. The Checks sheet
+works the pooled rates out again with a different formula (`SUMPRODUCT`) and
+compares them with the numbers Python computed; all six agree.
 
 ## How the formulas are tested without Excel
 

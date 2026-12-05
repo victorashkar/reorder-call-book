@@ -42,3 +42,10 @@ All notable changes to this project are listed here.
   cutoffs with a full window. On the full data the flat rule is more precise
   (62.8% against 55.6%) and the cadence rule captures slightly more revenue
   (41.8% against 38.4%).
+- `callbook build` writes a Backtest sheet: one row per month-end cutoff with
+  list length, precision, recall and revenue captured for the cadence rule and
+  the flat 90-day rule (rates are formulas over the counts), a pooled row over
+  the full-window cutoffs, and a native line chart of each rule's precision by
+  cutoff. Six new Checks rows recompute the pooled rates with SUMPRODUCT and
+  compare them with the Python backtest. New `build` options: `--window`,
+  `--flat-days`, `--no-backtest`.

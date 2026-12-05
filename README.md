@@ -6,7 +6,9 @@ between orders, ranked by the revenue at risk. The workbook is the product. Its
 answers are live Excel formulas (SUMIFS, XLOOKUP, COUNTIF, EDATE) over named
 ranges, plus a native pivot table of revenue by country and month and two
 native charts drawn from those formulas, with a Checks sheet that reconciles it
-to the SQL pipeline to the penny.
+to the SQL pipeline to the penny. A Backtest sheet shows, at 16 past
+month-ends, how the rule compared with a flat 90-day rule, with a chart of
+each rule's precision.
 
 The data is the public UCI Online Retail II dataset (one UK online retailer,
 2009 to 2011, CC BY 4.0). It is not any employer's data or work. Small test
@@ -56,7 +58,9 @@ in a workbook the team can open, filter and trust.
    and score again using only lines dated up to the cutoff, flag accounts at or
    above the threshold, and record which accounts placed no order in the
    following 90 days. Then compare the cadence rule with the flat 90-day rule
-   on lists of the same length.
+   on lists of the same length. `callbook build` runs this too and writes a
+   Backtest sheet: the counts per cutoff as inputs, the rates as formulas, and
+   a native line chart of precision by cutoff.
 8. **Check** by recalculating the workbook in headless LibreOffice and comparing
    its formula results with SQL and plain Python.
 
@@ -82,6 +86,8 @@ flowchart LR
     VALS --> TESTS[pytest: compare with SQL and Python]
     LOAD -->|callbook backtest| BT[backtest.py<br/>per month-end cutoff:<br/>clean + cadence on lines<br/>up to the cutoff only]
     BT --> BTOUT[flags and next-90-day<br/>outcome per account]
+    BT -->|callbook build| BS[backtest_sheet.py<br/>rows per cutoff, rate formulas,<br/>precision line chart]
+    BS --> WB
 ```
 
 | Module | One job |
@@ -98,6 +104,7 @@ flowchart LR
 | `charts.py` | write the Charts sheet: a line chart and a bar chart whose series reference Summary ranges |
 | `recalc.py` | recalculate a workbook with LibreOffice headless; render one sheet to PNG |
 | `backtest.py` | at each month-end cutoff, clean and score with no later lines; record flags and who ordered in the next window; compare the two rules at equal list length |
+| `backtest_sheet.py` | write the Backtest sheet: one row per cutoff, a pooled row, and a line chart of precision whose series reference the sheet |
 | `bench.py` | time each stage |
 | `cli.py` | `callbook fetch / extract / build / check / chart-png / backtest / bench` |
 
@@ -200,11 +207,12 @@ EIRE hold GBP 639,132.49 of the GBP 664,507.49 at risk, and most countries'
 bars are too short to see at this scale.
 
 `callbook check` recalculates the committed workbook in LibreOffice 26.8 and
-reads the Checks sheet: all 8 checks pass, including Data revenue, the
+reads the Checks sheet: all 14 checks pass, including Data revenue, the
 Summary grand total and the pivot grand total read with `GETPIVOTDATA`
 (each GBP 16,338,173.31), and call-list 12-month revenue
 (GBP 7,033,634.60) equal to the SQL totals to the penny, and 0 error values on
-the call list. Separately, all 1,025 recalculated Summary revenue cells and all
+the call list. The six backtest checks are listed under "Backtest sheet in
+the workbook" below. Separately, all 1,025 recalculated Summary revenue cells and all
 41 call-list-by-country rows were compared with DuckDB `GROUP BY` totals on the
 full data and matched to the penny.
 
@@ -336,6 +344,44 @@ order history. (The shared and only-on-one-list counts come from the
 `shared` score that `compare_rules` returns; the command prints the
 "On both lists" column.)
 
+### Backtest sheet in the workbook
+
+`callbook build` (full data; one run took 7.96 s on the machine above,
+against 2.59 s in the benchmark, which does not run the backtest) writes the same comparison into the workbook so the sales team can see it
+where they work. The Backtest sheet has one row per cutoff. Python writes
+only the counts (scorable accounts, accounts with no order in the window and
+their trailing revenue, list length N, how many are on both lists, and each
+list's accounts with no order and their revenue). Base rate, precision,
+recall and revenue captured for both rules are formulas over those counts,
+such as `=IF(G6>0,I6/G6,"")`. A pooled row adds the 15 full-window rows with
+`SUMIFS(...,BtFull,"yes")` and divides.
+
+Six Checks rows recompute the pooled rates a second way, for example
+`=SUMPRODUCT(--(BtFull="yes"),BtCadenceHits)/SUMPRODUCT(--(BtFull="yes"),BtListed)`,
+and compare them with the Python backtest to 6 decimal places. After
+LibreOffice 26.8 recalculated the committed workbook, all six pass:
+
+| Pooled over 15 full windows | Cadence rule | Flat 90-day rule |
+|---|---:|---:|
+| Precision | 55.6% (5,068 / 9,116) | 62.8% (5,726 / 9,116) |
+| Recall | 42.0% | 47.5% |
+| Revenue captured | 41.8% | 38.4% |
+
+These are the figures in the table above, now read from recalculated cells.
+The chart below the table is a native Excel line chart. Its three series
+point at the sheet's formula cells: `Backtest!$N$6:$N$21` (cadence
+precision), `Backtest!$O$6:$O$21` (flat precision) and `Backtest!$M$6:$M$21`
+(base rate), with the cutoffs in `Backtest!$A$6:$A$21` as categories.
+
+![Backtest sheet of artifacts/reorder-call-book.xlsx, rendered by LibreOffice](docs/backtest.png)
+
+*`callbook chart-png --sheet Backtest --out docs/backtest.png`, from the
+committed workbook.*
+
+The flat line sits above the cadence line at every cutoff; both sit above the
+base rate. The last point (2011-09-30) is drawn but its window runs past the
+data, which its row marks "no"; the pooled row leaves it out.
+
 ## How to run
 
 Python 3.10 or newer.
@@ -353,7 +399,10 @@ callbook bench --recalc   # time each stage
 pytest                    # tests
 ```
 
-Options for `build`: `--as-of YYYY-MM-DD`, `--threshold 2.0`, `--min-orders 3`.
+Options for `build`: `--as-of YYYY-MM-DD`, `--threshold 2.0`, `--min-orders 3`,
+`--window 90` and `--flat-days 90` (for the Backtest sheet), `--no-backtest`
+(leave the Backtest sheet out). With `--as-of`, the Backtest sheet's cutoffs
+stop at the last month-end on or before that date.
 Options for `backtest`: `--first` and `--last` (cutoff months), `--window 90`,
 `--threshold`, `--min-orders`, `--flat-days 90` (the flat rule it is compared
 with), and `--accounts-out FILE.csv` for one row per account per cutoff.
@@ -362,8 +411,8 @@ The recalculation tests and `callbook check` need LibreOffice 24.8 or newer
 (XLOOKUP support), as `soffice` on the PATH or in the `SOFFICE` environment
 variable. Without it those tests are skipped locally; CI installs a pinned
 LibreOffice and requires them. CI also builds a book from the committed
-extract, renders its Charts sheet with `callbook chart-png` and uploads the PNG
-as a build artifact.
+extract, renders its Charts and Backtest sheets with `callbook chart-png` and
+uploads the PNGs as a build artifact.
 
 ## Limitations
 
@@ -405,6 +454,13 @@ as a build artifact.
 - The charts are checked by unzipping the file (their series references) and
   by LibreOffice, which recalculates the Summary and stores the values each
   chart draws. How desktop Excel draws them has not been checked by hand.
+- The Backtest sheet's numbers are fixed when the book is built. Its rates are
+  formulas over the counts, but changing the threshold or the as-of date in
+  Excel does not rerun the backtest. With `build --as-of`, the backtest's "no
+  order" outcomes still read every line in the source, including lines after
+  the as-of date.
+- How desktop Excel draws the Backtest chart has not been checked by hand;
+  LibreOffice draws it as shown above.
 - The bar chart lists all 41 countries in Summary order, not sorted by revenue
   at risk, and the United Kingdom's bar dwarfs the rest.
 - The pivot's source is the fixed range `Data!A1:E25432`. Rows added below it
