@@ -125,6 +125,7 @@ flowchart TD
         CH[charts.py<br/>Charts sheet: line + bar<br/>over Summary cells]
         BS[backtest_sheet.py<br/>Backtest sheet + precision chart]
         SS[sensitivity_sheet.py<br/>Sensitivity sheet]
+        STY[sheetstyle.py<br/>title, header row, colours,<br/>named-range helper] -.-> WB
     end
     PIPE --> WB
     PIPE --> PV
@@ -149,6 +150,7 @@ flowchart TD
 | `pipeline.py` | run the steps and gather the workbook inputs |
 | `owners.py` | assign each account a synthetic owner by a hash of its customer ID |
 | `workbook.py` | write sheets (including the SUMIFS Summary by country), formulas, named ranges and check cells |
+| `sheetstyle.py` | hold the look every sheet shares: title, blue header row, yellow input and red flag colours, number formats, and the helper that adds a named range |
 | `pivot.py` | write the pivot cache definition, cache records and pivot table definition over the Data range |
 | `charts.py` | write the Charts sheet: a line chart and a bar chart whose series reference Summary ranges |
 | `recalc.py` | recalculate a workbook with LibreOffice headless; render one sheet to PNG |

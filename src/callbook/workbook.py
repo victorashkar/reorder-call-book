@@ -15,9 +15,8 @@ from pathlib import Path
 
 from openpyxl import Workbook
 from openpyxl.formatting.rule import CellIsRule, FormulaRule
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment
 from openpyxl.utils import get_column_letter
-from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.worksheet.datavalidation import DataValidation
 
 from . import __version__
@@ -28,22 +27,13 @@ from .owners import ALL_OWNERS, OWNER_LABEL, OWNERS, owner_for
 from .pivot import PivotSpec, add_pivot
 from .sensitivity import SensitivityResult
 from .sensitivity_sheet import add_sensitivity_sheet
-
-HEADER_FONT = Font(bold=True, color="FFFFFF")
-HEADER_FILL = PatternFill("solid", fgColor="305496")
-INPUT_FILL = PatternFill("solid", fgColor="FFF2CC")
-TITLE_FONT = Font(bold=True, size=14)
-DATE_FMT = "yyyy-mm-dd"
-MONEY_FMT = "#,##0.00"
+from .sheetstyle import (BOLD, DATE_FMT, FAIL_FONT, FLAG_FILL, FLAG_FONT, INPUT_FILL, MONEY_FMT, MONTH_FMT,
+                         define_name, header_cell, header_row, title)
 
 CALL_FIRST_ROW = 5  # header on row 4
 
 # Guard rails on the yellow input cells.
 THRESHOLD_MIN, THRESHOLD_MAX = 1.0, 10.0
-# Excel's built-in "light red fill with dark red text", used for OVERDUE rows and FAIL checks.
-FLAG_FILL = PatternFill("solid", fgColor="FFC7CE", bgColor="FFC7CE")
-FLAG_FONT = Font(color="9C0006")
-FAIL_FONT = Font(color="9C0006", bold=True)
 
 
 def as_of_bounds(as_of: dt.date) -> tuple[dt.date, dt.date]:
@@ -99,24 +89,10 @@ class BookInputs:
     sensitivity: SensitivityResult | None = None
 
 
-def _name(wb: Workbook, name: str, sheet: str, ref: str) -> None:
-    wb.defined_names[name] = DefinedName(name, attr_text=f"'{sheet}'!{ref}")
-
-
-def _header(ws, row: int, labels: list[str], widths: list[int]) -> None:
-    for col, (label, width) in enumerate(zip(labels, widths), start=1):
-        cell = ws.cell(row=row, column=col, value=label)
-        cell.font = HEADER_FONT
-        cell.fill = HEADER_FILL
-        cell.alignment = Alignment(wrap_text=True, vertical="center")
-        ws.column_dimensions[get_column_letter(col)].width = width
-
-
 def _notes_sheet(wb: Workbook, inputs: BookInputs) -> None:
     ws = wb.active
     ws.title = "Notes"
-    ws["A1"] = "Reorder call book"
-    ws["A1"].font = TITLE_FONT
+    title(ws, "Reorder call book")
     ws.column_dimensions["A"].width = 34
     ws.column_dimensions["B"].width = 100
     rows = [
@@ -139,14 +115,13 @@ def _notes_sheet(wb: Workbook, inputs: BookInputs) -> None:
         *inputs.notes,
     ]
     for i, (k, v) in enumerate(rows, start=3):
-        ws.cell(row=i, column=1, value=k).font = Font(bold=True)
+        ws.cell(row=i, column=1, value=k).font = BOLD
         ws.cell(row=i, column=2, value=v).alignment = Alignment(wrap_text=True)
 
 
 def _assumptions_sheet(wb: Workbook, inputs: BookInputs) -> None:
     ws = wb.create_sheet("Assumptions")
-    ws["A1"] = "Assumptions (yellow cells can be changed)"
-    ws["A1"].font = TITLE_FONT
+    title(ws, "Assumptions (yellow cells can be changed)")
     ws.column_dimensions["A"].width = 36
     ws.column_dimensions["B"].width = 14
     ws.column_dimensions["C"].width = 80
@@ -173,7 +148,7 @@ def _assumptions_sheet(wb: Workbook, inputs: BookInputs) -> None:
         if editable:
             cell.fill = INPUT_FILL
         ws.cell(row=r, column=3, value=note)
-        _name(wb, name, ws.title, f"$B${r}")
+        define_name(wb, name, ws.title, f"$B${r}")
     _assumption_validations(ws, inputs)
 
 
@@ -209,7 +184,7 @@ DATA_HEADERS = ["Customer ID", "Month", "Order days", "Revenue (GBP)", "Country"
 
 def _data_sheet(wb: Workbook, inputs: BookInputs) -> int:
     ws = wb.create_sheet("Data")
-    _header(ws, 1, DATA_HEADERS, [13, 12, 11, 15, 20])
+    header_row(ws, 1, DATA_HEADERS, [13, 12, 11, 15, 20])
     for r, m in enumerate(inputs.months, start=2):
         ws.cell(row=r, column=1, value=m.customer_id)
         ws.cell(row=r, column=2, value=m.month_start).number_format = DATE_FMT
@@ -220,7 +195,7 @@ def _data_sheet(wb: Workbook, inputs: BookInputs) -> int:
     ws.freeze_panes = "A2"
     for name, col in [("DataCustomer", "A"), ("DataMonth", "B"),
                       ("DataOrderDays", "C"), ("DataRevenue", "D"), ("DataCountry", "E")]:
-        _name(wb, name, ws.title, f"${col}$2:${col}${last}")
+        define_name(wb, name, ws.title, f"${col}$2:${col}${last}")
     return last
 
 
@@ -244,8 +219,7 @@ CALL_LAST_COL = get_column_letter(len(CALL_COLUMNS))
 
 def _call_list_sheet(wb: Workbook, inputs: BookInputs) -> int:
     ws = wb.create_sheet("Call List")
-    ws["A1"] = "Call list: accounts past their own usual ordering gap"
-    ws["A1"].font = TITLE_FONT
+    title(ws, "Call list: accounts past their own usual ordering gap")
     ws["A2"] = "Overdue accounts"
     ws["C2"] = '=COUNTIF(CallFlag,"OVERDUE")'
     ws["E2"] = "Revenue at risk"
@@ -257,7 +231,7 @@ def _call_list_sheet(wb: Workbook, inputs: BookInputs) -> int:
     ws["A3"] = "Owner filter (synthetic)"
     ws["C3"] = ALL_OWNERS
     ws["C3"].fill = INPUT_FILL
-    _name(wb, "OwnerFilter", ws.title, "$C$3")
+    define_name(wb, "OwnerFilter", ws.title, "$C$3")
     choices = DataValidation(type="list", formula1='"' + ",".join((ALL_OWNERS, *OWNERS)) + '"',
                              allow_blank=False)
     choices.add("C3")
@@ -270,9 +244,9 @@ def _call_list_sheet(wb: Workbook, inputs: BookInputs) -> int:
                 'COUNTIFS(CallFlag,"OVERDUE",CallOwner,OwnerFilter))')
     ws["K3"] = OWNER_LABEL + ": made-up names, see Notes."
     for ref in ("A2", "E2", "H2", "A3", "E3", "H3"):
-        ws[ref].font = Font(bold=True)
+        ws[ref].font = BOLD
 
-    _header(ws, 4, [c[0] for c in CALL_COLUMNS], [c[1] for c in CALL_COLUMNS])
+    header_row(ws, 4, [c[0] for c in CALL_COLUMNS], [c[1] for c in CALL_COLUMNS])
     ws.row_dimensions[4].height = 45
     for i, a in enumerate(inputs.accounts):
         r = CALL_FIRST_ROW + i
@@ -295,7 +269,7 @@ def _call_list_sheet(wb: Workbook, inputs: BookInputs) -> int:
     for col, (_, _, name) in enumerate(CALL_COLUMNS, start=1):
         if name:
             letter = get_column_letter(col)
-            _name(wb, name, ws.title, f"${letter}${CALL_FIRST_ROW}:${letter}${last}")
+            define_name(wb, name, ws.title, f"${letter}${CALL_FIRST_ROW}:${letter}${last}")
     ws.freeze_panes = f"C{CALL_FIRST_ROW}"
     ws.auto_filter.ref = f"A4:{CALL_LAST_COL}{last}"
     if inputs.accounts:
@@ -325,15 +299,14 @@ LOOKUP_FIELDS = [
 
 def _lookup_sheet(wb: Workbook, inputs: BookInputs, call_last: int) -> None:
     ws = wb.create_sheet("Account Lookup")
-    ws["A1"] = "Account lookup (type a customer ID in the yellow cell)"
-    ws["A1"].font = TITLE_FONT
+    title(ws, "Account lookup (type a customer ID in the yellow cell)")
     ws.column_dimensions["A"].width = 42
     ws.column_dimensions["B"].width = 18
     ws["A3"] = "Customer ID"
-    ws["A3"].font = Font(bold=True)
+    ws["A3"].font = BOLD
     ws["B3"] = inputs.accounts[0].customer_id if inputs.accounts else None
     ws["B3"].fill = INPUT_FILL
-    _name(wb, "LookupCustomer", ws.title, "$B$3")
+    define_name(wb, "LookupCustomer", ws.title, "$B$3")
     if inputs.accounts:
         # A dropdown of the call list, in call order. An ID that is not on it only
         # warns, because the history below still works for accounts left off the list.
@@ -349,7 +322,7 @@ def _lookup_sheet(wb: Workbook, inputs: BookInputs, call_last: int) -> None:
         ids.add("B3")
         ws.add_data_validation(ids)
     ws["C3"] = '=IF(COUNTIF(CallCustomer,LookupCustomer)=0,"not on call list","on call list")'
-    ws["C3"].font = Font(bold=True)
+    ws["C3"].font = BOLD
     for r, (label, formula, fmt) in enumerate(LOOKUP_FIELDS, start=5):
         ws.cell(row=r, column=1, value=label)
         cell = ws.cell(row=r, column=2,
@@ -371,29 +344,27 @@ def _lookup_history(wb: Workbook, ws) -> None:
     """
     top = HISTORY_HEADER_ROW
     ws.cell(row=top - 1, column=1,
-            value="Last 12 months (from WindowStart on Assumptions to the as-of month)").font = Font(bold=True)
+            value="Last 12 months (from WindowStart on Assumptions to the as-of month)").font = BOLD
     for col, label in enumerate(["Month", "Order days", "Revenue (GBP)"], start=1):
-        cell = ws.cell(row=top, column=col, value=label)
-        cell.font = HEADER_FONT
-        cell.fill = HEADER_FILL
+        header_cell(ws, top, col, label, wrap=False)
     ws.column_dimensions["C"].width = 16
     first, last = top + 1, top + HISTORY_MONTHS
     for i in range(HISTORY_MONTHS):
         r = first + i
-        ws.cell(row=r, column=1, value=f"=EDATE(WindowStart,{i})").number_format = "mmm yyyy"
+        ws.cell(row=r, column=1, value=f"=EDATE(WindowStart,{i})").number_format = MONTH_FMT
         ws.cell(row=r, column=2,
                 value=f"=SUMIFS(DataOrderDays,DataCustomer,LookupCustomer,DataMonth,$A{r})").number_format = "0"
         ws.cell(row=r, column=3,
                 value=f"=SUMIFS(DataRevenue,DataCustomer,LookupCustomer,DataMonth,$A{r})").number_format = MONEY_FMT
     total = last + 1
-    ws.cell(row=total, column=1, value="12 months").font = Font(bold=True)
+    ws.cell(row=total, column=1, value="12 months").font = BOLD
     for col, fmt in ((2, "0"), (3, MONEY_FMT)):
         letter = get_column_letter(col)
         cell = ws.cell(row=total, column=col, value=f"=SUM({letter}{first}:{letter}{last})")
         cell.number_format = fmt
-        cell.font = Font(bold=True)
+        cell.font = BOLD
     for name, col in (("LookupHistMonth", "A"), ("LookupHistOrderDays", "B"), ("LookupHistRevenue", "C")):
-        _name(wb, name, ws.title, f"${col}${first}:${col}${last}")
+        define_name(wb, name, ws.title, f"${col}${first}:${col}${last}")
 
 
 SUMMARY_HEADER_ROW = 5  # revenue by country and month; countries start on the next row
@@ -439,8 +410,7 @@ class SummaryLayout:
 def _summary_sheet(wb: Workbook, inputs: BookInputs) -> SummaryLayout:
     """Totals by market. Python writes only the labels; every number is SUMIFS/COUNTIFS."""
     ws = wb.create_sheet("Summary")
-    ws["A1"] = "Summary: revenue by country"
-    ws["A1"].font = TITLE_FONT
+    title(ws, "Summary: revenue by country")
     ws["A2"] = ("Every number is a SUMIFS or COUNTIFS over the Data and Call List named ranges. "
                 "The Checks sheet compares the grand total with SQL.")
     countries = summary_countries(inputs.months)
@@ -450,15 +420,12 @@ def _summary_sheet(wb: Workbook, inputs: BookInputs) -> SummaryLayout:
     # Part 1: revenue by country (rows) and month (columns), from the Data sheet.
     top = SUMMARY_HEADER_ROW
     ws.cell(row=top - 1, column=1, value="Revenue by country and month (GBP), "
-                                         "country as on the invoice lines").font = Font(bold=True)
-    _header(ws, top, ["Country", "Total"], [24, 16])
+                                         "country as on the invoice lines").font = BOLD
+    header_row(ws, top, ["Country", "Total"], [24, 16])
     month_col0 = 3
     for j, month in enumerate(months):
         col = month_col0 + j
-        cell = ws.cell(row=top, column=col, value=month)
-        cell.number_format = "mmm yyyy"
-        cell.font = HEADER_FONT
-        cell.fill = HEADER_FILL
+        header_cell(ws, top, col, month, wrap=False).number_format = MONTH_FMT
         ws.column_dimensions[get_column_letter(col)].width = 12
     last_col = get_column_letter(month_col0 + len(months) - 1) if months else "B"
     first_row, last_row = top + 1, top + n
@@ -471,25 +438,21 @@ def _summary_sheet(wb: Workbook, inputs: BookInputs) -> SummaryLayout:
             ws[f"{col}{r}"] = f"=SUMIFS(DataRevenue,DataCountry,$A{r},DataMonth,{col}${top})"
             ws[f"{col}{r}"].number_format = MONEY_FMT
     total_row = last_row + 1
-    ws.cell(row=total_row, column=1, value="All countries").font = Font(bold=True)
+    ws.cell(row=total_row, column=1, value="All countries").font = BOLD
     for col in range(2, month_col0 + len(months)):
         letter = get_column_letter(col)
         cell = ws.cell(row=total_row, column=col, value=f"=SUM({letter}{first_row}:{letter}{last_row})")
         cell.number_format = MONEY_FMT
-        cell.font = Font(bold=True)
-    _name(wb, "SummaryRevenueTotal", ws.title, f"$B${total_row}")
+        cell.font = BOLD
+    define_name(wb, "SummaryRevenueTotal", ws.title, f"$B${total_row}")
 
     # Part 2: the call list by each account's main country. Moves with the threshold.
     head = total_row + 3
     ws.cell(row=head - 1, column=1, value="Call list by country, account's main country "
-                                          "(changes with the overdue threshold)").font = Font(bold=True)
+                                          "(changes with the overdue threshold)").font = BOLD
     labels = ["Country", "Accounts on call list", "Overdue accounts",
               "Revenue last 12 months (GBP)", "Revenue at risk (GBP)"]
-    for col, label in enumerate(labels, start=1):
-        cell = ws.cell(row=head, column=col, value=label)
-        cell.font = HEADER_FONT
-        cell.fill = HEADER_FILL
-        cell.alignment = Alignment(wrap_text=True, vertical="center")
+    header_row(ws, head, labels)
     ws.row_dimensions[head].height = 45
     for i, country in enumerate(countries):
         r = head + 1 + i
@@ -499,14 +462,14 @@ def _summary_sheet(wb: Workbook, inputs: BookInputs) -> SummaryLayout:
         ws.cell(row=r, column=4, value=f"=SUMIFS(CallRevenue12m,CallCountry,$A{r})").number_format = MONEY_FMT
         ws.cell(row=r, column=5, value=f"=SUMIFS(CallAtRisk,CallCountry,$A{r})").number_format = MONEY_FMT
     call_total = head + n + 1
-    ws.cell(row=call_total, column=1, value="All countries").font = Font(bold=True)
+    ws.cell(row=call_total, column=1, value="All countries").font = BOLD
     for col in range(2, 6):
         letter = get_column_letter(col)
         cell = ws.cell(row=call_total, column=col, value=f"=SUM({letter}{head + 1}:{letter}{head + n})")
-        cell.font = Font(bold=True)
+        cell.font = BOLD
         if col >= 4:
             cell.number_format = MONEY_FMT
-    _name(wb, "SummaryAtRiskTotal", ws.title, f"$E${call_total}")
+    define_name(wb, "SummaryAtRiskTotal", ws.title, f"$E${call_total}")
     ws.freeze_panes = f"B{first_row}"
     return SummaryLayout(month_header_row=top, first_month_col=month_col0,
                          last_month_col=month_col0 + len(months) - 1, revenue_total_row=total_row,
@@ -520,8 +483,7 @@ PIVOT_VALUE_CAPTION = "Sum of Revenue (GBP)"
 def _pivot_sheet(wb: Workbook, inputs: BookInputs):
     """A native pivot table over the whole Data range: country down, month across, sum of revenue."""
     ws = wb.create_sheet("Pivot")
-    ws["A1"] = "Pivot: revenue by country and month"
-    ws["A1"].font = TITLE_FONT
+    title(ws, "Pivot: revenue by country and month")
     ws["A2"] = ("A native Excel pivot table over the whole Data sheet. Its cache is set to refresh "
                 "when the file opens; right-click it and choose Refresh after changing the Data sheet.")
     ws["A3"] = ("Same numbers as the top of the Summary sheet, built by the pivot engine instead of "
@@ -534,7 +496,7 @@ def _pivot_sheet(wb: Workbook, inputs: BookInputs):
         row_order=summary_countries(inputs.months), col_order=summary_months_present(inputs.months),
         value_caption=PIVOT_VALUE_CAPTION,
     )
-    table = add_pivot(ws, spec, "Data", PIVOT_ANCHOR_ROW, MONEY_FMT, "mmm yyyy")
+    table = add_pivot(ws, spec, "Data", PIVOT_ANCHOR_ROW, MONEY_FMT, MONTH_FMT)
     ws.column_dimensions["A"].width = 24
     for col in range(2, len(spec.col_order) + 3):
         ws.column_dimensions[get_column_letter(col)].width = 13
@@ -573,9 +535,8 @@ def _backtest_checks(inputs: BookInputs) -> list[tuple[str, str, float, str]]:
 
 def _checks_sheet(wb: Workbook, inputs: BookInputs, call_last: int) -> None:
     ws = wb.create_sheet("Checks")
-    ws["A1"] = "Checks: workbook totals against the SQL pipeline"
-    ws["A1"].font = TITLE_FONT
-    _header(ws, 3, ["Check", "Workbook", "Expected (SQL)", "Difference", "Result"], [44, 16, 16, 12, 10])
+    title(ws, "Checks: workbook totals against the SQL pipeline")
+    header_row(ws, 3, ["Check", "Workbook", "Expected (SQL)", "Difference", "Result"], [44, 16, 16, 12, 10])
     e = inputs.expected
     checks = [
         ("Data sheet revenue total (GBP)", "=SUM(DataRevenue)", e["revenue_total"], MONEY_FMT),
@@ -604,10 +565,10 @@ def _checks_sheet(wb: Workbook, inputs: BookInputs, call_last: int) -> None:
             ws.cell(row=r, column=4, value=f"=ROUND(B{r}-C{r},2)").number_format = fmt
             ws.cell(row=r, column=5, value=f'=IF(ABS(D{r})<0.005,"PASS","FAIL")')
     last = first + len(checks) - 1
-    ws.cell(row=last + 2, column=1, value="All checks").font = Font(bold=True)
+    ws.cell(row=last + 2, column=1, value="All checks").font = BOLD
     ws.cell(row=last + 2, column=5,
-            value=f'=IF(COUNTIF(E{first}:E{last},"PASS")={len(checks)},"PASS","FAIL")').font = Font(bold=True)
-    _name(wb, "ChecksAll", ws.title, f"$E${last + 2}")
+            value=f'=IF(COUNTIF(E{first}:E{last},"PASS")={len(checks)},"PASS","FAIL")').font = BOLD
+    define_name(wb, "ChecksAll", ws.title, f"$E${last + 2}")
     # Any FAIL, on a check row or the "All checks" cell, shows in red.
     ws.conditional_formatting.add(
         f"E{first}:E{last + 2}",

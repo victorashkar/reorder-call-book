@@ -15,24 +15,17 @@ import datetime as dt
 from dataclasses import dataclass
 
 from openpyxl.chart import LineChart, Reference, Series
-from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
-from openpyxl.workbook.defined_name import DefinedName
+
+from .sheetstyle import BOLD, DATE_FMT, HEADER_BLUE, MONEY_FMT, PCT_FMT, define_name, header_row, title
 
 BACKTEST_SHEET = "Backtest"
 HEADER_ROW = 5
 FIRST_ROW = HEADER_ROW + 1
 CHART_TITLE = "Precision by cutoff: share of each list with no order in the window"
-CADENCE_COLOR = "305496"  # the header blue used across the workbook
+CADENCE_COLOR = HEADER_BLUE
 FLAT_COLOR = "C55A11"
 BASE_COLOR = "7F7F7F"
-
-HEADER_FONT = Font(bold=True, color="FFFFFF")
-HEADER_FILL = PatternFill("solid", fgColor="305496")
-MONEY_FMT = "#,##0.00"
-PCT_FMT = "0.0%"
-DATE_FMT = "yyyy-mm-dd"
-
 
 @dataclass(frozen=True)
 class BacktestRow:
@@ -97,7 +90,7 @@ class BacktestLayout:
 
 
 def _name(wb, name: str, ref: str) -> None:
-    wb.defined_names[name] = DefinedName(name, attr_text=f"'{BACKTEST_SHEET}'!{ref}")
+    define_name(wb, name, BACKTEST_SHEET, ref)
 
 
 def _rate(num: str, den: str, r: int) -> str:
@@ -110,13 +103,13 @@ def precision_chart(ws, layout: BacktestLayout, flat_days: int) -> LineChart:
     chart = LineChart()
     chart.title = CHART_TITLE
     chart.height, chart.width = 10, 26  # cm
-    for col, title, colour, dashed in [
+    for col, label, colour, dashed in [
         (CADENCE_PRECISION_COL, "Cadence rule (top N by overdue ratio)", CADENCE_COLOR, False),
         (FLAT_PRECISION_COL, f"Flat rule (no order in {flat_days}+ days)", FLAT_COLOR, False),
         (BASE_COL, "Base rate (a random list)", BASE_COLOR, True),
     ]:
         values = Reference(ws, min_col=col, max_col=col, min_row=first, max_row=last)
-        series = Series(values, title=title)
+        series = Series(values, title=label)
         series.smooth = False
         series.graphicalProperties.line.solidFill = colour
         series.graphicalProperties.line.width = 22000  # EMU, about 1.75 pt
@@ -145,8 +138,7 @@ def precision_chart(ws, layout: BacktestLayout, flat_days: int) -> LineChart:
 
 def add_backtest_sheet(wb, rows: list[BacktestRow], settings: BacktestSettings) -> BacktestLayout:
     ws = wb.create_sheet(BACKTEST_SHEET)
-    ws["A1"] = "Backtest: the cadence rule against the flat rule at past month-ends"
-    ws["A1"].font = Font(bold=True, size=14)
+    title(ws, "Backtest: the cadence rule against the flat rule at past month-ends")
     ws["A2"] = (f"At each cutoff only orders up to that day were used. Flat rule: every scorable account "
                 f"with {settings.flat_days} or more days since its last order (N accounts). Cadence rule: "
                 f"the N scorable accounts with the highest overdue ratio. Both lists have the same length.")
@@ -157,12 +149,7 @@ def add_backtest_sheet(wb, rows: list[BacktestRow], settings: BacktestSettings) 
 
     labels = [c[0] for c in INPUT_COLUMNS] + [c[0] for c in RATE_COLUMNS]
     widths = [c[1] for c in INPUT_COLUMNS] + [11] * len(RATE_COLUMNS)
-    for col, (label, width) in enumerate(zip(labels, widths), start=1):
-        cell = ws.cell(row=HEADER_ROW, column=col, value=label)
-        cell.font = HEADER_FONT
-        cell.fill = HEADER_FILL
-        cell.alignment = Alignment(wrap_text=True, vertical="center")
-        ws.column_dimensions[get_column_letter(col)].width = width
+    header_row(ws, HEADER_ROW, labels, widths)
     ws.row_dimensions[HEADER_ROW].height = 60
 
     for i, b in enumerate(rows):
@@ -182,18 +169,18 @@ def add_backtest_sheet(wb, rows: list[BacktestRow], settings: BacktestSettings) 
 
     # Pooled: add the counts of the full-window cutoffs, then divide (as backtest.pool does).
     pooled = last + 1
-    ws.cell(row=pooled, column=1, value="Pooled, full windows").font = Font(bold=True)
-    ws.cell(row=pooled, column=3, value='=COUNTIF(BtFull,"yes")').font = Font(bold=True)
+    ws.cell(row=pooled, column=1, value="Pooled, full windows").font = BOLD
+    ws.cell(row=pooled, column=3, value='=COUNTIF(BtFull,"yes")').font = BOLD
     for col in range(4, len(INPUT_COLUMNS) + 1):
         letter = get_column_letter(col)
         cell = ws.cell(row=pooled, column=col,
                        value=f'=SUMIFS({letter}{FIRST_ROW}:{letter}{last},BtFull,"yes")')
         cell.number_format = INPUT_COLUMNS[col - 1][3]
-        cell.font = Font(bold=True)
+        cell.font = BOLD
     for col, (_, num, den, _) in enumerate(RATE_COLUMNS, start=len(INPUT_COLUMNS) + 1):
         cell = ws.cell(row=pooled, column=col, value=_rate(num, den, pooled))
         cell.number_format = PCT_FMT
-        cell.font = Font(bold=True)
+        cell.font = BOLD
     for col, (_, _, _, name) in enumerate(RATE_COLUMNS, start=len(INPUT_COLUMNS) + 1):
         _name(wb, name, f"${get_column_letter(col)}${pooled}")
     ws.cell(row=pooled + 1, column=1,

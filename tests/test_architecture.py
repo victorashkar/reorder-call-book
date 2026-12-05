@@ -52,9 +52,9 @@ def readme_diagram() -> str:
 
 
 def test_package_modules_by_hand():
-    # Counted by hand from `ls src/callbook src/callbook/sql`: 21 .py files and 2 .sql files.
+    # Counted by hand from `ls src/callbook src/callbook/sql`: 22 .py files and 2 .sql files.
     mods = package_modules()
-    assert len(mods) == 23
+    assert len(mods) == 24
     assert {"__init__.py", "pivot.py", "charts.py", "backtest.py", "preview.py",
             "sql/clean.sql", "sql/cadence.sql"} <= mods
 
