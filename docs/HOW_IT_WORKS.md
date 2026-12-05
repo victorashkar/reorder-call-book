@@ -785,6 +785,23 @@ in LibreOffice (free) without a screen, let it recalculate every formula, save
 the results, and then compare those results with numbers computed separately
 in SQL and in plain Python. XLOOKUP needs LibreOffice 24.8 or newer.
 
+## How long it takes, and where the time goes
+
+`callbook bench` runs the whole build five times and keeps the middle time of
+each step, so one slow run does not decide the number. On the full data
+(1,067,371 order lines, one Apple M3 Ultra) the build takes 23.147 s. Loading,
+cleaning and scoring the lines take well under a second (0.591 s together).
+The backtest takes 5.583 s and the sensitivity grid 15.052 s, 89.1% of the
+total between them: the backtest cleans and scores the data again at each of
+16 month-ends, so no future line leaks in, and the grid does that again for
+three window lengths. Writing the workbook takes 1.921 s, and almost half of
+it (0.942 s) is the pivot table, because a pivot keeps its own copy of all
+25,431 Data rows inside the file so Excel can rebuild it without the formulas.
+
+These numbers live in `artifacts/bench.json`. The README table is printed from
+that file by the code, and a test fails if the README and the file disagree,
+so nobody can tidy a number by hand.
+
 ## What this does not tell you
 
 - "No order for twice the usual gap" is a reason to call, not proof the customer

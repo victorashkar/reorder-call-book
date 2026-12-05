@@ -9,6 +9,7 @@ changing the threshold or the as-of date in Excel changes the answer.
 from __future__ import annotations
 
 import datetime as dt
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -517,7 +518,7 @@ PIVOT_ANCHOR_ROW = 5  # top-left cell of the pivot table on the Pivot sheet
 PIVOT_VALUE_CAPTION = "Sum of Revenue (GBP)"
 
 
-def _pivot_sheet(wb: Workbook, inputs: BookInputs) -> None:
+def _pivot_sheet(wb: Workbook, inputs: BookInputs):
     """A native pivot table over the whole Data range: country down, month across, sum of revenue."""
     ws = wb.create_sheet("Pivot")
     ws["A1"] = "Pivot: revenue by country and month"
@@ -534,10 +535,11 @@ def _pivot_sheet(wb: Workbook, inputs: BookInputs) -> None:
         row_order=summary_countries(inputs.months), col_order=summary_months_present(inputs.months),
         value_caption=PIVOT_VALUE_CAPTION,
     )
-    add_pivot(ws, spec, "Data", PIVOT_ANCHOR_ROW, MONEY_FMT, "mmm yyyy")
+    table = add_pivot(ws, spec, "Data", PIVOT_ANCHOR_ROW, MONEY_FMT, "mmm yyyy")
     ws.column_dimensions["A"].width = 24
     for col in range(2, len(spec.col_order) + 3):
         ws.column_dimensions[get_column_letter(col)].width = 13
+    return table
 
 
 # label, numerator range, denominator range, key of the Python result in BookInputs.expected
@@ -613,14 +615,36 @@ def _checks_sheet(wb: Workbook, inputs: BookInputs, call_last: int) -> None:
         CellIsRule(operator="equal", formula=['"FAIL"'], fill=FLAG_FILL, font=FAIL_FONT))
 
 
-def write_book(inputs: BookInputs, path: Path) -> Path:
+def _time_pivot_parts(table, timings: dict[str, float]) -> None:
+    """Add the time openpyxl spends writing the pivot table, its cache definition and
+    its cache records into the zip (TableDefinition._write does all three) to
+    timings["pivot"]. Only this one table object is wrapped."""
+    write = table._write
+
+    def timed(archive, manifest):
+        t = time.perf_counter()
+        write(archive, manifest)
+        timings["pivot"] = timings.get("pivot", 0.0) + time.perf_counter() - t
+
+    table._write = timed
+
+
+def write_book(inputs: BookInputs, path: Path, timings: dict[str, float] | None = None) -> Path:
+    """Write the workbook. If `timings` is a dict, the seconds spent on the pivot
+    (building its sheet and cache in memory, then writing its parts) go into
+    timings["pivot"] and the whole call into timings["total"]."""
+    started = time.perf_counter()
     wb = Workbook()
     _notes_sheet(wb, inputs)
     _assumptions_sheet(wb, inputs)
     call_last = _call_list_sheet(wb, inputs)
     _lookup_sheet(wb, inputs, call_last)
     layout = _summary_sheet(wb, inputs)
-    _pivot_sheet(wb, inputs)
+    t = time.perf_counter()
+    table = _pivot_sheet(wb, inputs)
+    if timings is not None:
+        timings["pivot"] = timings.get("pivot", 0.0) + time.perf_counter() - t
+        _time_pivot_parts(table, timings)
     add_charts_sheet(wb, layout)
     if inputs.backtest is not None and inputs.backtest_settings is not None:
         add_backtest_sheet(wb, inputs.backtest, inputs.backtest_settings)
@@ -632,4 +656,6 @@ def write_book(inputs: BookInputs, path: Path) -> Path:
     wb.active = wb.sheetnames.index("Call List")
     path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(path)
+    if timings is not None:
+        timings["total"] = time.perf_counter() - started
     return path

@@ -24,6 +24,7 @@ ARTIFACT = Path("artifacts/reorder-call-book.xlsx")
 SENSITIVITY_CSV = Path("artifacts/backtest-sensitivity.csv")
 GAP_FLOOR_CSV = Path("artifacts/backtest-gap-floor.csv")
 SITE_DIR = Path("site")
+BENCH_JSON = Path("artifacts/bench.json")
 
 
 def cmd_fetch(args) -> int:
@@ -241,11 +242,21 @@ def _non_negative(text: str) -> float:
 
 
 def cmd_bench(args) -> int:
-    from .bench import bench, format_result
+    from .bench import bench, format_result, record, soffice_version, update_readme, write_json
 
-    sources = [Path(s) for s in args.source] or [EXTRACT_CSV] + ([RAW_CSV] if RAW_CSV.exists() else [])
-    for source in sources:
-        print(format_result(bench(source, runs=args.runs, recalc=args.recalc)))
+    if args.from_json:
+        rec = json.loads(Path(args.from_json).read_text())
+    else:
+        sources = [Path(s) for s in args.source] or [EXTRACT_CSV] + ([RAW_CSV] if RAW_CSV.exists() else [])
+        results = []
+        for source in sources:
+            results.append(bench(source, runs=args.runs, recalc=args.recalc))
+            print(format_result(results[-1]))
+        rec = record(results, args.recalc, soffice_version() if args.recalc else None)
+        if args.json:
+            print(f"wrote {write_json(rec, Path(args.json))}")
+    if args.readme:
+        print(f"updated the benchmark table in {update_readme(rec, Path(args.readme))}")
     return 0
 
 
@@ -331,11 +342,15 @@ def main(argv: list[str] | None = None) -> int:
                    help="CSV for --floors (one row per floor)")
     p.set_defaults(func=cmd_backtest)
 
-    p = sub.add_parser("bench", help="time each build stage (median of several runs)")
+    p = sub.add_parser(
+        "bench", help="time each build stage, backtest and pivot included (median of several runs)")
     p.add_argument("--source", action="append", default=[],
                    help="raw CSV to time (repeatable; default: extract, plus full data if fetched)")
     p.add_argument("--runs", type=int, default=3)
     p.add_argument("--recalc", action="store_true", help="also time the LibreOffice recalculation")
+    p.add_argument("--json", help=f"write the timings to this JSON file (the committed one is {BENCH_JSON})")
+    p.add_argument("--readme", help="rewrite the benchmark table in this README from the JSON record")
+    p.add_argument("--from-json", help="read an earlier JSON record instead of timing (use with --readme)")
     p.set_defaults(func=cmd_bench)
 
     args = parser.parse_args(argv)
