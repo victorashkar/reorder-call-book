@@ -8,6 +8,13 @@ checks that both match the newest heading below.
 
 ## [Unreleased]
 
+### Added
+
+- `docs/WORKED_EXAMPLE.md`: five synthetic customers (21 order lines in
+  `docs/worked_example/orders.csv`) worked by hand from cleaning to the call
+  list and the flat 90-day rule, linked from the README. A test reads the
+  page's tables and compares them with the code.
+
 ### Fixed
 
 - Customer IDs written as `12345.0`, ` 12345 ` or `012345` are now read as

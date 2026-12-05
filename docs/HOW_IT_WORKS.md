@@ -2,6 +2,8 @@
 
 This page explains the call book in plain terms, with one real account worked
 by hand. You need nothing beyond school arithmetic and basic Excel.
+For five made-up customers followed from raw order lines to the call list,
+each step's arithmetic written out, see [WORKED_EXAMPLE.md](WORKED_EXAMPLE.md).
 
 ## The question
 
