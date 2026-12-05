@@ -13,12 +13,14 @@ from pathlib import Path
 from . import __version__
 from .backtest import DEFAULT_WINDOW_DAYS, FIRST_CUTOFF, FLAT_RULE_DAYS, LAST_CUTOFF
 from .cadence import DEFAULT_MIN_ORDERS
+from .sensitivity import THRESHOLDS, WINDOWS
 from .workbook import DEFAULT_THRESHOLD
 
 RAW_DIR = Path("data/raw")
 RAW_CSV = RAW_DIR / "online_retail_ii.csv"
 EXTRACT_CSV = Path("data/extract/online_retail_ii_extract.csv")
 ARTIFACT = Path("artifacts/reorder-call-book.xlsx")
+SENSITIVITY_CSV = Path("artifacts/backtest-sensitivity.csv")
 
 
 def cmd_fetch(args) -> int:
@@ -44,6 +46,7 @@ def cmd_build(args) -> int:
     started = time.perf_counter()
     result = build(source, Path(args.out), as_of=as_of, threshold=args.threshold,
                    min_orders=args.min_orders, backtest=not args.no_backtest,
+                   sensitivity=not args.no_sensitivity,
                    window_days=args.window, flat_days=args.flat_days)
     seconds = time.perf_counter() - started
     rep = result.clean_report
@@ -57,6 +60,10 @@ def cmd_build(args) -> int:
     print(f"call list     {len(result.inputs.accounts):,} scorable accounts")
     if result.inputs.backtest is not None:
         print(f"backtest      {len(result.inputs.backtest)} month-end cutoffs on the Backtest sheet")
+    if result.inputs.sensitivity is not None:
+        sens = result.inputs.sensitivity
+        print(f"sensitivity   {len(sens.cells)} threshold x window rows over {len(sens.cutoffs)} "
+              "cutoffs on the Sensitivity sheet")
     print(f"wrote         {result.path}  in {seconds:.2f} s")
     _write_build_record(result, source)
     return 0
@@ -126,6 +133,8 @@ def cmd_backtest(args) -> int:
         return 2
     con = connect()
     load_raw_csv(con, source)
+    if args.sensitivity:
+        return _sensitivity(con, source, cutoffs, args)
     result = run_backtest(con, cutoffs, window_days=args.window, threshold=args.threshold,
                           min_orders=args.min_orders)
     print(f"source {source}")
@@ -139,6 +148,32 @@ def cmd_backtest(args) -> int:
                     f"CAST(customer_id AS BIGINT)) TO '{str(out).replace(chr(39), chr(39) * 2)}' "
                     "(HEADER, DELIMITER ',')")
         print(f"wrote {out}")
+    con.close()
+    return 0
+
+
+def _number_list(text: str, kind):
+    try:
+        values = [kind(v) for v in text.split(",") if v.strip()]
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a comma-separated list of numbers: {text!r}")
+    if not values:
+        raise argparse.ArgumentTypeError("empty list")
+    return values
+
+
+def _sensitivity(con, source: Path, cutoffs, args) -> int:
+    from .sensitivity import format_sensitivity, run_sensitivity, write_csv
+
+    try:
+        result = run_sensitivity(con, cutoffs, thresholds=tuple(args.thresholds),
+                                 windows=tuple(args.windows), min_orders=args.min_orders)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    print(f"source {source}")
+    print(format_sensitivity(result))
+    print(f"wrote {write_csv(result, Path(args.sensitivity_out))}")
     con.close()
     return 0
 
@@ -176,7 +211,9 @@ def main(argv: list[str] | None = None) -> int:
                    help="backtest window: days after each cutoff in which an order counts as a return")
     p.add_argument("--flat-days", type=int, default=FLAT_RULE_DAYS,
                    help="days since last order for the flat rule on the Backtest sheet")
-    p.add_argument("--no-backtest", action="store_true", help="leave out the Backtest sheet")
+    p.add_argument("--no-backtest", action="store_true",
+                   help="leave out the Backtest and Sensitivity sheets")
+    p.add_argument("--no-sensitivity", action="store_true", help="leave out the Sensitivity sheet")
     p.set_defaults(func=cmd_build)
 
     p = sub.add_parser("check", help="recalculate a workbook in LibreOffice and print its Checks sheet")
@@ -200,6 +237,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--flat-days", type=int, default=FLAT_RULE_DAYS,
                    help="days since last order for the flat rule the cadence rule is compared with")
     p.add_argument("--accounts-out", help="also write one CSV row per account per cutoff")
+    p.add_argument("--sensitivity", action="store_true",
+                   help="run the grid of thresholds and windows instead and write it to CSV")
+    p.add_argument("--thresholds", type=lambda t: _number_list(t, float), default=list(THRESHOLDS),
+                   help="overdue thresholds for --sensitivity (default 1.5,2,2.5,3)")
+    p.add_argument("--windows", type=lambda t: _number_list(t, int), default=list(WINDOWS),
+                   help="window lengths in days for --sensitivity (default 60,90,120)")
+    p.add_argument("--sensitivity-out", default=str(SENSITIVITY_CSV),
+                   help="CSV for --sensitivity (one row per threshold and window)")
     p.set_defaults(func=cmd_backtest)
 
     p = sub.add_parser("bench", help="time each build stage (median of several runs)")

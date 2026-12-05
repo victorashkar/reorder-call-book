@@ -139,3 +139,25 @@ def test_backtest_command_on_the_extract(tmp_path, capsys):
     assert lines[0].startswith("cutoff,customer_id,orders,last_order")
     accounts = [int(r.split()[2]) for r in rows]
     assert len(lines) - 1 == sum(accounts)
+
+
+def test_committed_sensitivity_csv_matches_the_committed_sheet():
+    """artifacts/backtest-sensitivity.csv (`callbook backtest --sensitivity` on the full
+    data) and the workbook's Sensitivity sheet (`callbook build`) hold the same counts."""
+    import csv
+
+    with open(ARTIFACT.parent / "backtest-sensitivity.csv", newline="") as fh:
+        rows = list(csv.DictReader(fh))
+    assert [(float(r["threshold"]), int(r["window_days"])) for r in rows] == [
+        (t, w) for t in (1.5, 2.0, 2.5, 3.0) for w in (60, 90, 120)]
+    ws = load_workbook(ARTIFACT)["Sensitivity"]
+    for i, r in enumerate(rows):
+        got = [ws.cell(row=6 + i, column=c).value for c in range(1, 12)]
+        assert got == pytest.approx([
+            float(r["threshold"]), int(r["window_days"]), int(r["cutoffs_pooled"]), int(r["scorable"]),
+            int(r["no_order"]), float(r["revenue_no_order"]), int(r["flagged"]),
+            int(r["flagged_no_order"]), float(r["flagged_revenue_no_order"]),
+            int(r["silence_no_order"]), float(r["silence_revenue_no_order"])]), r
+    # The list never gets longer as the threshold rises.
+    lengths = [int(r["flagged"]) for r in rows if r["window_days"] == "90"]
+    assert lengths == sorted(lengths, reverse=True)

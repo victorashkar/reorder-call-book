@@ -13,6 +13,7 @@ from .backtest import (DEFAULT_WINDOW_DAYS, FIRST_CUTOFF, FLAT_RULE_DAYS, LAST_C
 from .backtest_sheet import BacktestRow, BacktestSettings
 from .cadence import DEFAULT_MIN_ORDERS, score
 from .clean import CleanReport, clean
+from .sensitivity import run_sensitivity
 from .sqlrun import connect, load_raw_csv
 from .workbook import DEFAULT_THRESHOLD, Account, AccountMonth, BookInputs, write_book
 
@@ -131,6 +132,24 @@ def add_backtest(
         })
 
 
+def add_sensitivity(
+    con: duckdb.DuckDBPyConnection,
+    inputs: BookInputs,
+    cutoffs: list[dt.date] | None = None,
+) -> None:
+    """Run the threshold x window grid and put it into `inputs` for the Sensitivity
+    sheet. Same default cutoffs as add_backtest. If no cutoff has a full longest
+    window (an early --as-of), the sheet is left out."""
+    if cutoffs is None:
+        cutoffs = month_ends(FIRST_CUTOFF, min(LAST_CUTOFF, inputs.as_of))
+    if not cutoffs:
+        return
+    try:
+        inputs.sensitivity = run_sensitivity(con, cutoffs, min_orders=inputs.min_orders)
+    except ValueError:
+        inputs.sensitivity = None
+
+
 def build(
     raw_csv: Path,
     out_path: Path,
@@ -138,6 +157,7 @@ def build(
     threshold: float = DEFAULT_THRESHOLD,
     min_orders: int = DEFAULT_MIN_ORDERS,
     backtest: bool = True,
+    sensitivity: bool = True,
     window_days: int = DEFAULT_WINDOW_DAYS,
     flat_days: int = FLAT_RULE_DAYS,
 ) -> BuildResult:
@@ -150,6 +170,8 @@ def build(
     inputs = gather_inputs(con, used_as_of, report, threshold, min_orders)
     if backtest:
         add_backtest(con, inputs, window_days=window_days, flat_days=flat_days)
+        if sensitivity:
+            add_sensitivity(con, inputs)
     write_book(inputs, out_path)
     con.close()
     return BuildResult(out_path, used_as_of, report, inputs)

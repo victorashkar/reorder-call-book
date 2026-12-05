@@ -49,3 +49,11 @@ All notable changes to this project are listed here.
   cutoff. Six new Checks rows recompute the pooled rates with SUMPRODUCT and
   compare them with the Python backtest. New `build` options: `--window`,
   `--flat-days`, `--no-backtest`.
+- `callbook backtest --sensitivity` runs the backtest at thresholds 1.5, 2,
+  2.5 and 3 and windows of 60, 90 and 120 days (`--thresholds`, `--windows`),
+  pooled over the cutoffs whose longest window is fully observed, and compares
+  each flagged list with the same number of longest-silent accounts. It writes
+  `artifacts/backtest-sensitivity.csv`; `callbook build` adds the same grid as
+  a Sensitivity sheet (`--no-sensitivity` leaves it out). On the full data the
+  longest-silent list is more precise and the flagged list captures more
+  revenue at all 12 settings.

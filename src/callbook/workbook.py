@@ -11,6 +11,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -19,6 +20,10 @@ from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.worksheet.datavalidation import DataValidation
 
 from .backtest_sheet import BacktestRow, BacktestSettings, add_backtest_sheet
+from .sensitivity_sheet import add_sensitivity_sheet
+
+if TYPE_CHECKING:  # sensitivity imports backtest, which imports this module
+    from .sensitivity import SensitivityResult
 from .charts import add_charts_sheet
 from .owners import ALL_OWNERS, OWNER_LABEL, OWNERS, owner_for
 from .pivot import PivotSpec, add_pivot
@@ -65,6 +70,8 @@ class BookInputs:
     # One row per backtest cutoff; no Backtest sheet when None.
     backtest: list[BacktestRow] | None = None
     backtest_settings: BacktestSettings | None = None
+    # The threshold x window grid; no Sensitivity sheet when None.
+    sensitivity: SensitivityResult | None = None
 
 
 def _name(wb: Workbook, name: str, sheet: str, ref: str) -> None:
@@ -492,6 +499,8 @@ def write_book(inputs: BookInputs, path: Path) -> Path:
     add_charts_sheet(wb, layout)
     if inputs.backtest is not None and inputs.backtest_settings is not None:
         add_backtest_sheet(wb, inputs.backtest, inputs.backtest_settings)
+    if inputs.sensitivity is not None:
+        add_sensitivity_sheet(wb, inputs.sensitivity)
     _data_sheet(wb, inputs)
     _checks_sheet(wb, inputs, call_last)
     # Open on the call list.
