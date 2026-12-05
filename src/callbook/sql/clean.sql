@@ -19,11 +19,26 @@ WITH typed AS (
         TRY_CAST(quantity AS BIGINT)                 AS quantity,
         TRY_CAST(invoice_date AS TIMESTAMP)          AS invoice_ts,
         TRY_CAST(price AS DECIMAL(12, 3))            AS price,
-        customer_id,
+        -- One key per customer however the ID was written: '12345', ' 12345 ',
+        -- '12345.0' (a float export) and '012345' all become '12345'. A blank
+        -- ID stays NULL (missing_customer_id); one that is not a positive whole
+        -- number is flagged bad_customer_id and counted as unparseable.
+        CAST(id_key AS VARCHAR)                      AS customer_id,
+        id_text IS NOT NULL AND id_key IS NULL       AS bad_customer_id,
         country,
         source_sheet,
         CAST(source_row AS INTEGER)                  AS source_row
-    FROM raw_lines
+    FROM (
+        SELECT *,
+               TRY_CAST(CASE WHEN id_number > 0 AND id_number = floor(id_number)
+                             THEN id_number END AS BIGINT) AS id_key
+        FROM (
+            SELECT *,
+                   nullif(trim(customer_id), '')                             AS id_text,
+                   TRY_CAST(nullif(trim(customer_id), '') AS DECIMAL(38, 6)) AS id_number
+            FROM raw_lines
+        )
+    )
 ),
 sheet_start AS (
     -- First timestamp of each sheet. A line in an earlier sheet dated on or
@@ -49,7 +64,7 @@ flagged AS (
 SELECT
     *,
     CASE
-        WHEN quantity IS NULL OR invoice_ts IS NULL OR price IS NULL
+        WHEN quantity IS NULL OR invoice_ts IS NULL OR price IS NULL OR bad_customer_id
             THEN 'unparseable'
         WHEN in_overlap
             THEN 'sheet_overlap'

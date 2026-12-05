@@ -8,6 +8,16 @@ checks that both match the newest heading below.
 
 ## [Unreleased]
 
+### Fixed
+
+- Customer IDs written as `12345.0`, ` 12345 ` or `012345` are now read as
+  customer 12345. Before, each spelling became a separate account (splitting
+  one customer's orders, so they could drop off the call list) and `12345.0`
+  crashed `callbook build`. An ID that is not a positive whole number, such as
+  `ABC`, is counted as `unparseable` instead of crashing the build. The full
+  data's kept lines are identical before and after (770,567 lines,
+  GBP 16,338,173.31).
+
 ## [1.0.0] - 2026-12-05
 
 First stable release. The commands, their options, the workbook's sheets and

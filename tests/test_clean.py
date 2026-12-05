@@ -274,7 +274,6 @@ def test_sql_netting_matches_plain_python_on_the_full_data():
 # zero; those are the same customer and must become one account. An ID that is
 # not a whole number cannot be matched to anyone and is counted, not crashed on.
 
-@pytest.mark.xfail(strict=True, reason="bug: customer ID formatting splits or crashes accounts")
 def test_customer_id_formatting_does_not_split_an_account(raw_con):
     # Four orders a month apart by one customer, the ID written four ways.
     # Hand count: 1 account, 4 order days, gaps 31, 28, 31 days -> median 31.
@@ -295,7 +294,6 @@ def test_customer_id_formatting_does_not_split_an_account(raw_con):
     ).fetchall() == [("12345", 4, 31.0, True)]
 
 
-@pytest.mark.xfail(strict=True, reason="bug: customer ID formatting splits or crashes accounts")
 def test_customer_id_formatting_does_not_hide_a_duplicate_line(raw_con):
     # The same line twice, the second copy with the ID as a float: one is a duplicate.
     con = raw_con([
@@ -306,7 +304,6 @@ def test_customer_id_formatting_does_not_hide_a_duplicate_line(raw_con):
     assert report.kept_rows == 1 and report.excluded["duplicate_line"] == 1
 
 
-@pytest.mark.xfail(strict=True, reason="bug: customer ID formatting splits or crashes accounts")
 def test_customer_id_that_is_not_a_whole_number_is_unparseable(raw_con):
     con = raw_con([
         line("920", "22423", 1, D, 5.0, "12345", row=2),     # kept
@@ -326,7 +323,6 @@ def test_customer_id_that_is_not_a_whole_number_is_unparseable(raw_con):
     assert report.raw_rows == 5 and report.kept_rows == 1 and report.reconciles
 
 
-@pytest.mark.xfail(strict=True, reason="bug: customer ID formatting splits or crashes accounts")
 def test_build_survives_float_and_text_customer_ids(tmp_path):
     # Before the fix the float ID crashed gather_inputs (int('12345.0')) and the
     # text ID crashed DuckDB (CAST('ABC' AS BIGINT)) instead of being counted.
