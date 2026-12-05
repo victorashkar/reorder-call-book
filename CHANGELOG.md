@@ -1,9 +1,19 @@
 # Changelog
 
-All notable changes to this project are listed here.
+All notable changes to this project are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
+numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+The version is set in `pyproject.toml` and `src/callbook/__init__.py`; a test
+checks that both match the newest heading below.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
+- The package version is 0.2.0. `callbook --version` prints it, and the Notes
+  sheet has a Version row that names it and points to this file. The
+  committed workbook, its build record and the preview page are rebuilt by
+  0.2.0; their figures are unchanged.
 - The README architecture diagram now shows the cancellation netting step, the
   module that writes each sheet (Pivot, Charts, Backtest, Sensitivity), the
   package check, the benchmark and the preview page; the module table lists
@@ -116,3 +126,34 @@ All notable changes to this project are listed here.
   README.md` prints the README benchmark table from that file, and a test
   checks the two agree. On the full data the build takes 23.1 s, 89.1% of it
   the backtest and the sensitivity grid.
+
+## [0.1.0] - 2026-12-04
+
+- `callbook fetch` downloads the UCI Online Retail II zip, records its SHA-256
+  and row counts (1,067,371 lines over two sheets) and flattens both sheets to
+  one CSV. `callbook extract` cuts the committed 18,905-line extract by a hash
+  of the customer ID, with its own manifest.
+- SQL cleaning in DuckDB: every raw line is kept or gets exactly one counted
+  reason to drop it (sheet overlap, missing customer ID, cancellation,
+  non-product code, non-positive quantity or price, duplicate), and kept plus
+  dropped must equal the raw count.
+- Cadence SQL: per account, order days, median gap between them, days since the
+  last order, overdue ratio and trailing 12-month revenue; accounts with fewer
+  than 3 order days are not scored.
+- `callbook build` writes the call book: Notes, Assumptions (yellow threshold
+  and as-of cells), Call List, Account Lookup (XLOOKUP), Data and Checks sheets,
+  with SUMIFS and COUNTIF formulas over named ranges. It also writes a
+  `.build.json` record of the source and totals. The book built from the full
+  data is committed as `artifacts/reorder-call-book.xlsx`.
+- `callbook check` recalculates a workbook in headless LibreOffice and prints
+  its Checks sheet; the tests compare the recalculated cells with SQL and plain
+  Python.
+- `callbook bench` times each build stage and the LibreOffice recalculation.
+- CI on GitHub Actions installs a pinned LibreOffice and runs the tests with
+  recalculation required.
+- README, `docs/HOW_IT_WORKS.md` with one real account worked by hand, and
+  `docs/ROADMAP.md`.
+
+[Unreleased]: https://github.com/victorashkar/reorder-call-book/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/victorashkar/reorder-call-book/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/victorashkar/reorder-call-book/releases/tag/v0.1.0
