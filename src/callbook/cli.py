@@ -46,6 +46,7 @@ def cmd_build(args) -> int:
     started = time.perf_counter()
     result = build(source, Path(args.out), as_of=as_of, threshold=args.threshold,
                    min_orders=args.min_orders, backtest=not args.no_backtest,
+                   sensitivity=not args.no_sensitivity,
                    window_days=args.window, flat_days=args.flat_days)
     seconds = time.perf_counter() - started
     rep = result.clean_report
@@ -59,6 +60,10 @@ def cmd_build(args) -> int:
     print(f"call list     {len(result.inputs.accounts):,} scorable accounts")
     if result.inputs.backtest is not None:
         print(f"backtest      {len(result.inputs.backtest)} month-end cutoffs on the Backtest sheet")
+    if result.inputs.sensitivity is not None:
+        sens = result.inputs.sensitivity
+        print(f"sensitivity   {len(sens.cells)} threshold x window rows over {len(sens.cutoffs)} "
+              "cutoffs on the Sensitivity sheet")
     print(f"wrote         {result.path}  in {seconds:.2f} s")
     _write_build_record(result, source)
     return 0
@@ -206,7 +211,9 @@ def main(argv: list[str] | None = None) -> int:
                    help="backtest window: days after each cutoff in which an order counts as a return")
     p.add_argument("--flat-days", type=int, default=FLAT_RULE_DAYS,
                    help="days since last order for the flat rule on the Backtest sheet")
-    p.add_argument("--no-backtest", action="store_true", help="leave out the Backtest sheet")
+    p.add_argument("--no-backtest", action="store_true",
+                   help="leave out the Backtest and Sensitivity sheets")
+    p.add_argument("--no-sensitivity", action="store_true", help="leave out the Sensitivity sheet")
     p.set_defaults(func=cmd_build)
 
     p = sub.add_parser("check", help="recalculate a workbook in LibreOffice and print its Checks sheet")
