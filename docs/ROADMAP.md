@@ -1,6 +1,9 @@
 # Roadmap
 
-Version 0.1.0 is the foundation: fetch with a committed real-data extract,
+Version 1.0.0 (2026-12-05) has all 20 items below built; the desktop Excel
+checks in items 4, 5, 8 and 15 are still to be done by hand.
+
+Version 0.1.0 was the foundation: fetch with a committed real-data extract,
 SQL cleaning with counted reasons, the cadence rule, a workbook with live
 SUMIFS/XLOOKUP formulas, named ranges and check cells, LibreOffice
 recalculation tests, a timing benchmark and CI.
@@ -26,7 +29,7 @@ The rest of `docs/DESIGN.md` is built one pull request at a time, in this order:
 17. Architecture diagram updated for the full system. Done; a test checks that every module in `src/callbook` is in the README module table and the sheet map against a built workbook.
 18. CHANGELOG.md and a 0.2.0 release. Done; a test keeps the version in `pyproject.toml`, `__init__.py` and the newest CHANGELOG heading the same.
 19. README CI badge, "What I learned" and "Next steps". Done; the badge points at ci.yml on main, and a test checks each figure in "What I learned" on the full data.
-20. v1.0.0 release.
+20. v1.0.0 release. Done; the workbook, preview, backtest CSVs and benchmark were rebuilt by 1.0.0 with unchanged figures, and the CHANGELOG 1.0.0 entry and `docs/RELEASE_NOTES_1.0.0.md` list the measured results.
 
 Pivot refresh in desktop Excel will be stated as confirmed only after someone
 has checked it by hand.

@@ -900,16 +900,19 @@ predict lost customers better is not measured.
 
 ## Next steps
 
-From the rest of `docs/ROADMAP.md`:
+All 20 roadmap items are built and v1.0.0 is released
+(`docs/RELEASE_NOTES_1.0.0.md`). What is still open:
 
 1. Work through the ten desktop Excel steps in `docs/EXCEL_CHECKLIST.md`
    (open without a repair prompt, XLOOKUP results, the Checks sheet, pivot
    refresh, the threshold change, data validation, the charts, save and
    reopen). None is confirmed by hand yet; the pivot refresh, the charts and
    the Backtest chart in desktop Excel are the open part of roadmap items 4,
-   5 and 8.
-2. Release v1.0.0 (roadmap item 20), with the checklist results written into
-   the checklist, the limitations and the changelog.
+   5 and 8. The results go into the checklist, the limitations and the
+   changelog.
+2. Score the mean-gap rule in the backtest. "What I learned" shows it lists
+   683 accounts instead of 775, but whether it predicts lost customers
+   better or worse is not measured.
 
 ## Licence
 
