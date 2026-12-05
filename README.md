@@ -17,10 +17,16 @@ The data is the public UCI Online Retail II dataset (one UK online retailer,
 2009 to 2011, CC BY 4.0). It is not any employer's data or work. Small test
 fixtures built in code are synthetic and say so.
 
-![Call List and Checks sheets of artifacts/reorder-call-book.xlsx, recalculated by LibreOffice](docs/call-list.png)
+![The preview page site/index.html opened from disk in headless Chromium: download button, threshold note and the first rows of the Call List](docs/preview.png)
 
-*The committed workbook, recalculated by LibreOffice, exported to HTML by
-LibreOffice and captured with headless Chrome (`scripts/capture_screenshot.py`).*
+*`site/index.html`, the preview page made from the committed workbook, opened
+from disk in headless Chromium by `scripts/capture_preview.py` (Playwright).*
+
+![The same page clicked through: Call List, overdue accounts only, Summary, Backtest, Checks](docs/preview.gif)
+
+*Six frames, 1.6 s each: the page as opened, the Call List link, the "Overdue
+accounts only" switch (50 of 775 rows shown), then the Summary, Backtest and
+Checks links.*
 
 ## Problem
 

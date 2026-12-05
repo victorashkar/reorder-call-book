@@ -1,0 +1,85 @@
+{
+  "page": "site/index.html",
+  "site_data_sha256": "4e9e4583addc62b164ad92189603e3f488a8313fadde2a138997b593a7b4452e",
+  "workbook": "artifacts/reorder-call-book.xlsx",
+  "workbook_sha256": "62224c0b6b94df230d04ec95d6d4afa5a841f1c8f6b7d6a32819603a01492ca0",
+  "browser": "Chromium 159.0.8154.6 (Playwright, headless)",
+  "viewport": {
+    "width": 1200,
+    "height": 760
+  },
+  "png": {
+    "file": "docs/preview.png",
+    "width": 1200,
+    "height": 760
+  },
+  "gif": {
+    "file": "docs/preview.gif",
+    "width": 1200,
+    "height": 760,
+    "frames": 6,
+    "frame_ms": 1600
+  },
+  "frames": [
+    {
+      "label": "Page as opened",
+      "scroll_y": 0,
+      "headings_in_view": [
+        "Call List"
+      ],
+      "call_totals": "3,154 scored accounts; 775 OVERDUE; revenue at risk GBP 480,186.03.",
+      "call_count": "showing 50 of 3,154 rows, in call order",
+      "checks_all": "All checks: PASS"
+    },
+    {
+      "label": "Call List",
+      "scroll_y": 299,
+      "headings_in_view": [
+        "Call List"
+      ],
+      "call_totals": "3,154 scored accounts; 775 OVERDUE; revenue at risk GBP 480,186.03.",
+      "call_count": "showing 50 of 3,154 rows, in call order",
+      "checks_all": "All checks: PASS"
+    },
+    {
+      "label": "Overdue accounts only",
+      "scroll_y": 299,
+      "headings_in_view": [
+        "Call List"
+      ],
+      "call_totals": "3,154 scored accounts; 775 OVERDUE; revenue at risk GBP 480,186.03.",
+      "call_count": "showing 50 of 775 rows, in call order",
+      "checks_all": "All checks: PASS"
+    },
+    {
+      "label": "Summary",
+      "scroll_y": 1717,
+      "headings_in_view": [
+        "Summary"
+      ],
+      "call_totals": "3,154 scored accounts; 775 OVERDUE; revenue at risk GBP 480,186.03.",
+      "call_count": "showing 50 of 775 rows, in call order",
+      "checks_all": "All checks: PASS"
+    },
+    {
+      "label": "Backtest",
+      "scroll_y": 4000,
+      "headings_in_view": [
+        "Backtest"
+      ],
+      "call_totals": "3,154 scored accounts; 775 OVERDUE; revenue at risk GBP 480,186.03.",
+      "call_count": "showing 50 of 775 rows, in call order",
+      "checks_all": "All checks: PASS"
+    },
+    {
+      "label": "Checks",
+      "scroll_y": 4444,
+      "headings_in_view": [
+        "Checks"
+      ],
+      "call_totals": "3,154 scored accounts; 775 OVERDUE; revenue at risk GBP 480,186.03.",
+      "call_count": "showing 50 of 775 rows, in call order",
+      "checks_all": "All checks: PASS"
+    }
+  ]
+}
