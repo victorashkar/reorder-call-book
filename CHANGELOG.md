@@ -11,7 +11,9 @@ checks that both match the newest heading below.
 ## [0.2.0] - 2026-12-05
 
 - The package version is 0.2.0. `callbook --version` prints it, and the Notes
-  sheet has a Version row that names it and points to this file.
+  sheet has a Version row that names it and points to this file. The
+  committed workbook, its build record and the preview page are rebuilt by
+  0.2.0; their figures are unchanged.
 - The README architecture diagram now shows the cancellation netting step, the
   module that writes each sheet (Pivot, Charts, Backtest, Sensitivity), the
   package check, the benchmark and the preview page; the module table lists
