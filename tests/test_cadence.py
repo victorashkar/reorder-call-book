@@ -194,3 +194,10 @@ def test_negative_floor_is_rejected(raw_con):
     clean(con)
     with pytest.raises(ValueError, match="min_gap"):
         score(con, as_of=AS_OF, min_gap=-1)
+
+
+def test_score_with_no_kept_lines_raises_a_clear_error(raw_con):
+    con = raw_con([order("", "2011-03-01")])  # no customer ID: dropped
+    clean(con)
+    with pytest.raises(ValueError, match="no kept order lines"):
+        score(con)

@@ -17,6 +17,9 @@ checks that both match the newest heading below.
   `ABC`, is counted as `unparseable` instead of crashing the build. The full
   data's kept lines are identical before and after (770,567 lines,
   GBP 16,338,173.31).
+- `callbook build` on a CSV with no usable lines (header only, or every line
+  dropped) now stops with exit code 2 and says how many raw lines there were
+  and why each was dropped, instead of an `AttributeError` traceback.
 
 ## [1.0.0] - 2026-12-05
 
