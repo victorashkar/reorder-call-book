@@ -9,7 +9,9 @@ native charts drawn from those formulas, with a Checks sheet that reconciles it
 to the SQL pipeline to the penny. A Backtest sheet shows, at 16 past
 month-ends, how the rule compared with a flat 90-day rule, with a chart of
 each rule's precision, and a Sensitivity sheet repeats the test at four
-thresholds and three window lengths.
+thresholds and three window lengths. The usual gap has a floor of 14 days,
+chosen from a backtest of seven floors, so an account that orders every few
+days is not flagged after a few quiet days.
 
 The data is the public UCI Online Retail II dataset (one UK online retailer,
 2009 to 2011, CC BY 4.0). It is not any employer's data or work. Small test
@@ -39,9 +41,11 @@ in a workbook the team can open, filter and trust.
    full is dropped, a line cancelled in part keeps the rest. Kept plus dropped
    must equal the raw count or the build stops.
 3. **Cadence** in SQL. Per account: order days, median gap between them, days
-   since the last order, overdue ratio (days since last / median gap) and
-   revenue in the trailing 12 months. Accounts with fewer than 3 order days are
-   not scored.
+   since the last order, overdue ratio and revenue in the trailing 12 months.
+   The ratio is days since last / MAX(median gap, minimum usual gap); the
+   minimum is 14 days by default and is a yellow cell on the Assumptions
+   sheet, so an account that orders every 3 days is not overdue after 6 quiet
+   days. Accounts with fewer than 3 order days are not scored.
 4. **Workbook** with openpyxl. Python writes inputs; every number a reader acts
    on is a formula. Changing the threshold cell reflows the flags and totals.
    The source has no sales reps, so each account gets a made-up owner from a
@@ -64,7 +68,9 @@ in a workbook the team can open, filter and trust.
    a native line chart of precision by cutoff. `callbook backtest
    --sensitivity` repeats it at thresholds 1.5, 2, 2.5 and 3 and windows of
    60, 90 and 120 days, writes the grid to CSV, and `callbook build` puts the
-   same grid on a Sensitivity sheet.
+   same grid on a Sensitivity sheet. `callbook backtest --floors` scores the
+   same backtest at usual gap floors of 0 to 28 days; the 14-day default
+   comes from it.
 8. **Check** by recalculating the workbook in headless LibreOffice and comparing
    its formula results with SQL and plain Python.
 
@@ -96,6 +102,8 @@ flowchart LR
     SENS --> SCSV[artifacts/backtest-sensitivity.csv]
     SENS -->|callbook build| SS[sensitivity_sheet.py<br/>counts, rate formulas,<br/>SUMIFS grids]
     SS --> WB
+    BT -->|callbook backtest --floors| GF[gapfloor.py<br/>7 floors on the usual gap,<br/>one backtest rescored]
+    GF --> GCSV[artifacts/backtest-gap-floor.csv]
 ```
 
 | Module | One job |
@@ -104,7 +112,7 @@ flowchart LR
 | `extract.py` | cut the hash-sampled extract committed for offline tests |
 | `sqlrun.py` | open DuckDB, load the raw CSV as text, run packaged `.sql` files |
 | `clean.py` + `sql/clean.sql` | classify every line; report counts that reconcile |
-| `cadence.py` + `sql/cadence.sql` | per-account rhythm as of a cutoff, no later orders used |
+| `cadence.py` + `sql/cadence.sql` | per-account rhythm as of a cutoff, no later orders used; the ratio divides by MAX(median gap, floor) |
 | `pipeline.py` | run the steps and gather the workbook inputs |
 | `owners.py` | assign each account a synthetic owner by a hash of its customer ID |
 | `workbook.py` | write sheets (including the SUMIFS Summary by country), formulas, named ranges and check cells |
@@ -115,6 +123,7 @@ flowchart LR
 | `backtest_sheet.py` | write the Backtest sheet: one row per cutoff, a pooled row, and a line chart of precision whose series reference the sheet |
 | `sensitivity.py` | run the backtest once per window, build the flagged list at each threshold, compare it with a same-length list of the longest-silent accounts, write the grid to CSV |
 | `sensitivity_sheet.py` | write the Sensitivity sheet: one row per threshold and window, rates as formulas, three threshold-by-window grids read back with `SUMIFS` |
+| `gapfloor.py` | run the backtest once and rescore it at each floor on the usual gap; write the sweep to CSV |
 | `bench.py` | time each stage |
 | `cli.py` | `callbook fetch / extract / build / check / chart-png / backtest / bench` |
 
@@ -123,7 +132,8 @@ flowchart LR
 All numbers below were produced by this code on 2026-12-04 from the full file
 (zip SHA-256 `572e3627...7bfb`, see `docs/DATA.md`).
 
-`callbook build` (full data, threshold 2.0, at least 3 order days):
+`callbook build` (full data, threshold 2.0, at least 3 order days, usual gap
+floor 14 days):
 
 | | Lines |
 |---|---:|
@@ -148,25 +158,38 @@ cancellations were larger than what was left to take back; their excess of
 GBP 17,068,582.72 (gross, before this change) to GBP 16,338,173.31.
 
 The workbook has 25,431 account-month Data rows and 3,154 scored accounts. As of
-2011-12-09, 788 of them are at or above twice their usual gap, with GBP 664,507.49
-of trailing 12-month revenue between them. Customer 12346, second on the list
-when revenue was gross (GBP 77,183.60 from one order of 74,215 units cancelled
-16 minutes later), is no longer scored: without that order it has 2 order days.
+2011-12-09, 775 of them are at or above twice their usual gap (or twice 14
+days, if their gap is shorter), with GBP 480,186.03 of trailing 12-month
+revenue between them. Customer 12346, second on the list when revenue was
+gross (GBP 77,183.60 from one order of 74,215 units cancelled 16 minutes
+later), is no longer scored: without that order it has 2 order days.
+
+The floor is what moved these numbers from 788 accounts and GBP 664,507.49
+(setting MinGap to 0 in a recalculated copy gives those again). 165 scored
+accounts have a usual gap under 14 days. 13 of them were flagged without the
+floor and are not with it; none was added. All 13 had been quiet for 26 days
+or less, and they held GBP 184,321.46 of trailing revenue. The largest is
+customer 14156 (EIRE), first on the list without the floor: a usual gap of 4
+days and 9 days since its last order gave a ratio of 2.25 on GBP 113,371.16.
+With the floor it is 9 / 14 = 0.64. A short-cycle account that is really
+quiet stays flagged: customer 16029, now first, has a usual gap of 8 days and
+38 days of silence, 38 / 14 = 2.71.
 
 Synthetic owners on the same call list (the five names are made up; the split
 comes from a hash, not from any territory in the data):
 
 | Owner (synthetic) | Accounts | Overdue | Revenue at risk (GBP) |
 |---|---:|---:|---:|
-| Ana Brightwater | 648 | 153 | 114,789.87 |
-| Bram Oakley | 658 | 161 | 94,142.81 |
-| Cleo Marsh | 645 | 169 | 114,086.40 |
-| Dev Hollins | 608 | 142 | 119,335.21 |
-| Esme Varga | 595 | 163 | 222,153.20 |
-| **Total** | **3,154** | **788** | **664,507.49** |
+| Ana Brightwater | 648 | 152 | 113,817.76 |
+| Bram Oakley | 658 | 159 | 92,763.38 |
+| Cleo Marsh | 645 | 164 | 82,137.51 |
+| Dev Hollins | 608 | 140 | 86,285.33 |
+| Esme Varga | 595 | 160 | 105,182.05 |
+| **Total** | **3,154** | **775** | **480,186.03** |
 
-The hash splits accounts evenly but not revenue: Esme Varga's share is high
-mostly because of customer 14156 (GBP 113,371.16, first on the list).
+The hash splits accounts evenly but not revenue: Ana Brightwater's share is
+the largest mostly because of customer 16029 (GBP 47,347.41, first on the
+list).
 
 The Summary sheet splits the same numbers by country (41 countries, 25 months,
 1,025 SUMIFS cells). Revenue is by the country on the invoice; the call-list
@@ -174,17 +197,19 @@ columns use each account's main country:
 
 | Country | Revenue, all months (GBP) | Accounts on call list | Overdue | Revenue at risk (GBP) |
 |---|---:|---:|---:|---:|
-| United Kingdom | 13,638,401.14 | 2,889 | 741 | 522,186.61 |
-| EIRE | 567,785.75 | 3 | 2 | 116,945.88 |
+| United Kingdom | 13,638,401.14 | 2,889 | 729 | 451,236.31 |
+| EIRE | 567,785.75 | 3 | 1 | 3,574.72 |
 | Netherlands | 545,777.98 | 12 | 6 | 382.58 |
 | Germany | 375,024.33 | 63 | 4 | 1,435.62 |
 | France | 292,779.69 | 51 | 6 | 4,236.41 |
 | Australia | 166,528.50 | 8 | 1 | 0.00 |
 | 35 other countries | 751,875.92 | 128 | 28 | 19,320.39 |
-| **Total** | **16,338,173.31** | **3,154** | **788** | **664,507.49** |
+| **Total** | **16,338,173.31** | **3,154** | **775** | **480,186.03** |
 
-The United Kingdom is 83.5% of revenue. Ireland (EIRE) has only 3 scored
-accounts, but 2 of them are overdue and hold the second-largest revenue at risk.
+The United Kingdom is 83.5% of revenue and 94.0% of the revenue at risk.
+Ireland (EIRE) has only 3 scored accounts; without the floor 2 were overdue
+and held the second-largest revenue at risk (GBP 116,945.88), but most of it
+was customer 14156, which the floor takes off the list.
 Australia's one overdue account has no revenue in the last 12 months. 12
 customers bought from more than one country; 7 customer-months are split
 across two countries, which is why there are 7 more Data rows than before.
@@ -207,14 +232,14 @@ workbook (`callbook chart-png --out docs/charts.png`):
 The line plots `Summary!$C$47:$AA$47` (the "All countries" row, 25 months) and
 the bars plot `Summary!$E$51:$E$91` (revenue at risk for the 41 countries).
 In the copy LibreOffice recalculated, the values it stored for the 25 points
-add up to GBP 16,338,173.31 and those for the 41 bars to GBP 664,507.49, the
+add up to GBP 16,338,173.31 and those for the 41 bars to GBP 480,186.03, the
 SQL totals to the penny.
 Revenue peaks in November both years (GBP 1,117,659.43 in 2010 and
 GBP 1,119,458.82 in 2011) and is lowest in February 2011 (GBP 435,306.07).
 The last point, December 2011 (GBP 342,584.12), covers only 1 to 9 December.
-The bars show the same concentration as the table above: the United Kingdom and
-EIRE hold GBP 639,132.49 of the GBP 664,507.49 at risk, and most countries'
-bars are too short to see at this scale.
+The bars show the same concentration as the table above: the United Kingdom
+holds GBP 451,236.31 of the GBP 480,186.03 at risk, and most countries' bars
+are too short to see at this scale.
 
 `callbook check` recalculates the committed workbook in LibreOffice 26.8 and
 reads the Checks sheet: all 14 checks pass, including Data revenue, the
@@ -231,12 +256,12 @@ median of 5 runs):
 
 | Stage | Extract (18,905 lines) | Full data (1,067,371 lines) |
 |---|---:|---:|
-| load CSV | 0.036 s | 0.235 s |
-| clean (SQL) | 0.040 s | 0.281 s |
-| cadence (SQL) | 0.016 s | 0.077 s |
-| write .xlsx | 0.059 s | 1.998 s |
-| **build total** | **0.151 s** | **2.590 s** (412,042 raw lines/s) |
-| LibreOffice recalculation | 1.009 s | 1.713 s |
+| load CSV | 0.034 s | 0.241 s |
+| clean (SQL) | 0.036 s | 0.309 s |
+| cadence (SQL) | 0.016 s | 0.082 s |
+| write .xlsx | 0.051 s | 2.166 s |
+| **build total** | **0.136 s** | **2.797 s** (381,561 raw lines/s) |
+| LibreOffice recalculation | 1.147 s | 2.121 s |
 
 Writing the pivot cache records (a second copy of all 25,431 Data rows) about
 doubles the time to write the full workbook, and its size goes from 0.93 MB
@@ -245,30 +270,30 @@ to 1.14 MB.
 ### Backtest at month-end cutoffs
 
 `callbook backtest` (full data, 16 month-end cutoffs, threshold 2.0, at least
-3 order days, 90-day window; 6.0 s wall clock on the machine above, including the rule
-comparison below). For each
+3 order days, usual gap floor 14 days, 90-day window; 5.9 s wall clock on the
+machine above, including the rule comparison below). For each
 cutoff the raw lines dated after it are set aside and the cleaning and cadence
 steps run again on the rest. Whether an account ordered in the window comes
 from the data cleaned in full. "No order" counts scorable accounts only.
 
 | Cutoff | Accounts | Scorable | Flagged | No order in next 90 days | Flagged and no order |
 |---|---:|---:|---:|---:|---:|
-| 2010-06-30 | 2,945 | 998 | 140 | 243 | 54 |
-| 2010-07-31 | 3,133 | 1,131 | 178 | 248 | 70 |
-| 2010-08-31 | 3,294 | 1,269 | 244 | 261 | 84 |
-| 2010-09-30 | 3,531 | 1,432 | 268 | 372 | 106 |
-| 2010-10-31 | 3,903 | 1,653 | 284 | 557 | 131 |
-| 2010-11-30 | 4,229 | 1,893 | 286 | 878 | 172 |
-| 2010-12-31 | 4,303 | 2,002 | 405 | 953 | 236 |
-| 2011-01-31 | 4,376 | 2,073 | 600 | 986 | 330 |
-| 2011-02-28 | 4,502 | 2,148 | 682 | 976 | 375 |
-| 2011-03-31 | 4,680 | 2,221 | 720 | 1,017 | 423 |
-| 2011-04-30 | 4,786 | 2,308 | 781 | 1,044 | 492 |
-| 2011-05-31 | 4,899 | 2,407 | 806 | 1,162 | 525 |
-| 2011-06-30 | 5,007 | 2,497 | 805 | 1,189 | 534 |
-| 2011-07-31 | 5,108 | 2,592 | 862 | 1,134 | 532 |
-| 2011-08-31 | 5,216 | 2,659 | 929 | 1,046 | 502 |
-| 2011-09-30 | 5,404 | 2,771 | 864 | 1,242 | 533 |
+| 2010-06-30 | 2,945 | 998 | 134 | 243 | 53 |
+| 2010-07-31 | 3,133 | 1,131 | 173 | 248 | 70 |
+| 2010-08-31 | 3,294 | 1,269 | 234 | 261 | 82 |
+| 2010-09-30 | 3,531 | 1,432 | 263 | 372 | 106 |
+| 2010-10-31 | 3,903 | 1,653 | 271 | 557 | 129 |
+| 2010-11-30 | 4,229 | 1,893 | 270 | 878 | 169 |
+| 2010-12-31 | 4,303 | 2,002 | 367 | 953 | 230 |
+| 2011-01-31 | 4,376 | 2,073 | 586 | 986 | 327 |
+| 2011-02-28 | 4,502 | 2,148 | 670 | 976 | 373 |
+| 2011-03-31 | 4,680 | 2,221 | 710 | 1,017 | 420 |
+| 2011-04-30 | 4,786 | 2,308 | 770 | 1,044 | 491 |
+| 2011-05-31 | 4,899 | 2,407 | 796 | 1,162 | 524 |
+| 2011-06-30 | 5,007 | 2,497 | 794 | 1,189 | 532 |
+| 2011-07-31 | 5,108 | 2,592 | 853 | 1,134 | 530 |
+| 2011-08-31 | 5,216 | 2,659 | 916 | 1,046 | 501 |
+| 2011-09-30 | 5,404 | 2,771 | 858 | 1,242 | 532 |
 
 The last cutoff's window would end on 2011-12-29 but the data ends on
 2011-12-09, so only 70 of its 90 days are observed and its "no order" count
@@ -307,45 +332,49 @@ several months is counted at each of those cutoffs.
 
 | Cutoff | N | On both lists | No order | Base rate | Precision, cadence | Precision, flat | Recall, cadence | Recall, flat | Revenue captured, cadence | Revenue captured, flat |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2010-06-30 | 77 | 46 | 243 | 24.3% | 36.4% | 49.4% | 11.5% | 15.6% | 21.3% | 20.7% |
-| 2010-07-31 | 117 | 73 | 248 | 21.9% | 42.7% | 53.0% | 20.2% | 25.0% | 35.8% | 29.2% |
-| 2010-08-31 | 177 | 107 | 261 | 20.6% | 40.1% | 40.7% | 27.2% | 27.6% | 39.0% | 33.4% |
-| 2010-09-30 | 247 | 168 | 372 | 26.0% | 40.5% | 43.7% | 26.9% | 29.0% | 34.7% | 30.7% |
-| 2010-10-31 | 251 | 170 | 557 | 33.7% | 48.2% | 51.8% | 21.7% | 23.3% | 27.7% | 23.8% |
-| 2010-11-30 | 262 | 183 | 878 | 46.4% | 59.9% | 69.1% | 17.9% | 20.6% | 21.2% | 21.6% |
-| 2010-12-31 | 380 | 225 | 953 | 47.6% | 57.9% | 68.2% | 23.1% | 27.2% | 31.8% | 25.6% |
-| 2011-01-31 | 566 | 308 | 986 | 47.6% | 54.6% | 64.7% | 31.3% | 37.1% | 38.9% | 32.4% |
-| 2011-02-28 | 877 | 602 | 976 | 45.4% | 52.6% | 61.1% | 47.2% | 54.9% | 52.0% | 45.1% |
-| 2011-03-31 | 952 | 751 | 1,017 | 45.8% | 56.4% | 63.9% | 52.8% | 59.8% | 53.8% | 48.8% |
-| 2011-04-30 | 977 | 787 | 1,044 | 45.2% | 59.0% | 65.6% | 55.2% | 61.4% | 55.3% | 50.5% |
-| 2011-05-31 | 991 | 808 | 1,162 | 48.3% | 62.0% | 68.9% | 52.8% | 58.8% | 48.1% | 46.2% |
-| 2011-06-30 | 1,026 | 823 | 1,189 | 47.6% | 61.4% | 69.2% | 53.0% | 59.7% | 48.3% | 50.0% |
-| 2011-07-31 | 1,044 | 832 | 1,134 | 43.8% | 57.6% | 64.7% | 53.0% | 59.5% | 47.7% | 46.9% |
-| 2011-08-31 | 1,172 | 943 | 1,046 | 39.3% | 50.6% | 56.1% | 56.7% | 62.8% | 50.9% | 49.7% |
-| 2011-09-30 (window past the data) | 1,160 | 950 | 1,242 | 44.8% | 56.8% | 63.4% | 53.1% | 59.2% | 42.0% | 40.5% |
-| **Pooled, 15 full windows** | **9,116** | **6,826** | **12,066** | **41.2%** | **55.6%** | **62.8%** | **42.0%** | **47.5%** | **41.8%** | **38.4%** |
+| 2010-06-30 | 77 | 48 | 243 | 24.3% | 40.3% | 49.4% | 12.8% | 15.6% | 26.2% | 20.7% |
+| 2010-07-31 | 117 | 78 | 248 | 21.9% | 44.4% | 53.0% | 21.0% | 25.0% | 33.9% | 29.2% |
+| 2010-08-31 | 177 | 110 | 261 | 20.6% | 39.5% | 40.7% | 26.8% | 27.6% | 38.9% | 33.4% |
+| 2010-09-30 | 247 | 170 | 372 | 26.0% | 41.7% | 43.7% | 27.7% | 29.0% | 35.3% | 30.7% |
+| 2010-10-31 | 251 | 175 | 557 | 33.7% | 48.6% | 51.8% | 21.9% | 23.3% | 27.2% | 23.8% |
+| 2010-11-30 | 262 | 191 | 878 | 46.4% | 63.0% | 69.1% | 18.8% | 20.6% | 22.0% | 21.6% |
+| 2010-12-31 | 380 | 239 | 953 | 47.6% | 62.4% | 68.2% | 24.9% | 27.2% | 32.8% | 25.6% |
+| 2011-01-31 | 566 | 314 | 986 | 47.6% | 55.5% | 64.7% | 31.8% | 37.1% | 39.0% | 32.4% |
+| 2011-02-28 | 877 | 612 | 976 | 45.4% | 53.2% | 61.1% | 47.8% | 54.9% | 52.4% | 45.1% |
+| 2011-03-31 | 952 | 756 | 1,017 | 45.8% | 56.6% | 63.9% | 53.0% | 59.8% | 53.9% | 48.8% |
+| 2011-04-30 | 977 | 793 | 1,044 | 45.2% | 59.6% | 65.6% | 55.7% | 61.4% | 55.8% | 50.5% |
+| 2011-05-31 | 991 | 816 | 1,162 | 48.3% | 62.4% | 68.9% | 53.2% | 58.8% | 48.3% | 46.2% |
+| 2011-06-30 | 1,026 | 829 | 1,189 | 47.6% | 61.8% | 69.2% | 53.3% | 59.7% | 48.7% | 50.0% |
+| 2011-07-31 | 1,044 | 839 | 1,134 | 43.8% | 58.1% | 64.7% | 53.5% | 59.5% | 48.3% | 46.9% |
+| 2011-08-31 | 1,172 | 947 | 1,046 | 39.3% | 50.8% | 56.1% | 56.9% | 62.8% | 51.0% | 49.7% |
+| 2011-09-30 (window past the data) | 1,160 | 954 | 1,242 | 44.8% | 57.0% | 63.4% | 53.2% | 59.2% | 42.1% | 40.5% |
+| **Pooled, 15 full windows** | **9,116** | **6,917** | **12,066** | **41.2%** | **56.3%** | **62.8%** | **42.6%** | **47.5%** | **42.2%** | **38.4%** |
 
 **The flat 90-day rule wins on finding accounts that do not come back.** Its
 precision is higher at all 15 full-window cutoffs, and pooled it is 62.8%
-against 55.6% (5,726 against 5,068 of 9,116 listed). With equal list lengths
-and the same pool, recall moves with precision: 47.5% against 42.0%. Both
+against 56.3% (5,726 against 5,136 of 9,116 listed). With equal list lengths
+and the same pool, recall moves with precision: 47.5% against 42.6%. Both
 beat a random list (41.2%).
 
 **The cadence rule captures slightly more revenue.** Its non-returning
-accounts hold more trailing revenue at 13 of the 15 cutoffs; pooled, GBP
-7,460,764.13 against GBP 6,848,830.11, 41.8% against 38.4% of the GBP
+accounts hold more trailing revenue at 14 of the 15 cutoffs; pooled, GBP
+7,536,029.28 against GBP 6,848,830.11, 42.2% against 38.4% of the GBP
 17,848,222.72 held by all non-returning accounts (summed over cutoffs).
 
-The two lists share 6,826 of the 9,116 account-cutoffs. They differ on 2,290
+Without the 14-day floor (the rule before it was added) the cadence rule's
+pooled precision was 55.6% (5,068) and its revenue captured 41.8%; the
+floor sweep below shows where the change comes from.
+
+The two lists share 6,917 of the 9,116 account-cutoffs. They differ on 2,199
 on each side:
 
 | | Accounts | No order in 90 days | Share | Trailing revenue of those with no order (GBP) |
 |---|---:|---:|---:|---:|
-| Only on the cadence list | 2,290 | 712 | 31.1% | 1,914,225.17 |
-| Only on the flat list | 2,290 | 1,370 | 59.8% | 1,302,291.15 |
+| Only on the cadence list | 2,199 | 724 | 32.9% | 1,925,122.24 |
+| Only on the flat list | 2,199 | 1,314 | 59.8% | 1,237,923.07 |
 
 The accounts only the cadence rule lists are frequent buyers who are late by
-their own standard but not yet 90 days quiet. Most of them (68.9%) order again
+their own standard but not yet 90 days quiet. Most of them (67.1%) order again
 within 90 days, but those that do not are bigger accounts. So on this data the
 ratio is not a better way to find who is gone; it is a way to reach larger
 accounts earlier at the cost of more calls to accounts that would have ordered
@@ -356,8 +385,8 @@ order history. (The shared and only-on-one-list counts come from the
 
 ### Backtest sheet in the workbook
 
-`callbook build` (full data; one run took 30.11 s on the machine above,
-against 2.59 s in the benchmark, which runs neither the backtest nor the
+`callbook build` (full data; one run took 23.50 s on the machine above,
+against 2.80 s in the benchmark, which runs neither the backtest nor the
 sensitivity grid) writes the same comparison into the workbook so the sales team can see it
 where they work. The Backtest sheet has one row per cutoff. Python writes
 only the counts (scorable accounts, accounts with no order in the window and
@@ -374,9 +403,9 @@ LibreOffice 26.8 recalculated the committed workbook, all six pass:
 
 | Pooled over 15 full windows | Cadence rule | Flat 90-day rule |
 |---|---:|---:|
-| Precision | 55.6% (5,068 / 9,116) | 62.8% (5,726 / 9,116) |
-| Recall | 42.0% | 47.5% |
-| Revenue captured | 41.8% | 38.4% |
+| Precision | 56.3% (5,136 / 9,116) | 62.8% (5,726 / 9,116) |
+| Recall | 42.6% | 47.5% |
+| Revenue captured | 42.2% | 38.4% |
 
 These are the figures in the table above, now read from recalculated cells.
 The chart below the table is a native Excel line chart. Its three series
@@ -396,7 +425,8 @@ data, which its row marks "no"; the pooled row leaves it out.
 ### Sensitivity to the threshold and the window
 
 A result that holds only at one setting is not a finding. `callbook backtest
---sensitivity` (full data, 20.8 s wall clock on the machine above) runs the
+--sensitivity` (full data, usual gap floor 14 days, 15.4 s wall clock on the
+machine above) runs the
 backtest once for each window length (60, 90 and 120 days) and, from the same
 scores, builds the flagged list at each threshold (1.5, 2.0, 2.5 and 3.0).
 The threshold only decides who is flagged, not the scores or the outcomes, so
@@ -424,30 +454,33 @@ Flagged and no-order counts are account-cutoffs summed over the 14 cutoffs
 
 | Threshold | Window (days) | Flagged (per cutoff) | Base rate | Precision, flagged | Precision, longest-silent | Recall, flagged | Revenue captured, flagged | Revenue captured, longest-silent |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1.5 | 60 | 9,233 (659.5) | 51.4% | 62.2% (5,742) | 69.7% (6,434) | 42.0% | 41.2% | 38.0% |
-| 1.5 | 90 | 9,233 (659.5) | 41.4% | 53.6% (4,946) | 60.6% (5,598) | 44.9% | 46.0% | 43.4% |
-| 1.5 | 120 | 9,233 (659.5) | 34.4% | 47.0% (4,344) | 53.5% (4,937) | 47.4% | 50.3% | 47.6% |
-| 2.0 | 60 | 7,061 (504.4) | 51.4% | 65.8% (4,646) | 72.7% (5,133) | 34.0% | 34.0% | 28.5% |
-| 2.0 | 90 | 7,061 (504.4) | 41.4% | 57.6% (4,064) | 64.5% (4,552) | 36.9% | 38.9% | 33.4% |
-| 2.0 | 120 | 7,061 (504.4) | 34.4% | 51.4% (3,628) | 57.3% (4,047) | 39.6% | 43.4% | 37.0% |
-| 2.5 | 60 | 5,565 (397.5) | 51.4% | 69.0% (3,842) | 75.0% (4,175) | 28.1% | 28.2% | 22.2% |
-| 2.5 | 90 | 5,565 (397.5) | 41.4% | 61.3% (3,409) | 67.2% (3,741) | 30.9% | 33.3% | 26.3% |
-| 2.5 | 120 | 5,565 (397.5) | 34.4% | 54.9% (3,056) | 60.3% (3,355) | 33.4% | 37.5% | 29.4% |
-| 3.0 | 60 | 4,524 (323.1) | 51.4% | 71.7% (3,243) | 77.4% (3,502) | 23.7% | 24.2% | 18.1% |
-| 3.0 | 90 | 4,524 (323.1) | 41.4% | 64.1% (2,902) | 69.8% (3,160) | 26.3% | 28.8% | 21.6% |
-| 3.0 | 120 | 4,524 (323.1) | 34.4% | 58.1% (2,627) | 63.0% (2,848) | 28.7% | 32.9% | 24.3% |
+| 1.5 | 60 | 9,055 (646.8) | 51.4% | 63.2% (5,721) | 70.0% (6,335) | 41.8% | 40.7% | 37.0% |
+| 1.5 | 90 | 9,055 (646.8) | 41.4% | 54.4% (4,929) | 60.9% (5,514) | 44.7% | 45.7% | 42.1% |
+| 1.5 | 120 | 9,055 (646.8) | 34.4% | 47.8% (4,332) | 53.7% (4,866) | 47.3% | 50.1% | 46.2% |
+| 2.0 | 60 | 6,891 (492.2) | 51.4% | 66.9% (4,613) | 72.9% (5,025) | 33.7% | 33.2% | 27.8% |
+| 2.0 | 90 | 6,891 (492.2) | 41.4% | 58.6% (4,036) | 64.8% (4,464) | 36.6% | 38.3% | 32.7% |
+| 2.0 | 120 | 6,891 (492.2) | 34.4% | 52.3% (3,603) | 57.6% (3,970) | 39.3% | 42.7% | 36.3% |
+| 2.5 | 60 | 5,418 (387.0) | 51.4% | 70.2% (3,805) | 75.3% (4,080) | 27.8% | 27.4% | 21.5% |
+| 2.5 | 90 | 5,418 (387.0) | 41.4% | 62.3% (3,376) | 67.6% (3,660) | 30.6% | 32.3% | 25.5% |
+| 2.5 | 120 | 5,418 (387.0) | 34.4% | 55.8% (3,025) | 60.6% (3,285) | 33.0% | 36.3% | 28.4% |
+| 3.0 | 60 | 4,399 (314.2) | 51.4% | 73.0% (3,211) | 77.6% (3,415) | 23.5% | 23.7% | 17.2% |
+| 3.0 | 90 | 4,399 (314.2) | 41.4% | 65.3% (2,874) | 70.0% (3,081) | 26.1% | 28.2% | 20.6% |
+| 3.0 | 120 | 4,399 (314.2) | 34.4% | 59.1% (2,600) | 63.2% (2,778) | 28.4% | 32.1% | 23.1% |
 
 **The backtest's finding holds in all 12 cells.** The longest-silent list
 is more precise than the flagged list of the same length in every cell, by
-4.9 percentage points (threshold 3.0, 120 days) to 7.5 points (1.5, 60
+4.0 percentage points (threshold 3.0, 120 days) to 6.8 points (1.5, 60
 days). The flagged list captures more of the non-returning accounts' trailing
-revenue in every cell, by 2.6 points (1.5, 90 days) to 8.6 points (3.0, 120
-days). No setting in this grid makes the ratio rule the better way to find
-who does not come back; its advantage is revenue, and it is largest at the
-higher thresholds.
+revenue in every cell, by 3.6 points (1.5, 90 days) to 9.0 points (3.0, 120
+days). Against the same grid without the floor (`--min-gap 0`), the flagged
+list's precision is higher in every cell and the precision gap narrower (it
+was 4.9 to 7.5 points); the revenue gap is wider in 8 cells (by up to 1.1
+points) and narrower in 4 (by 0.2 points or less). No setting in this grid
+makes the ratio rule the better way to find who does not come back; its
+advantage is revenue, and it is largest at the higher thresholds.
 
 **The list gets shorter as the threshold rises**, at every window: from
-659.5 accounts per cutoff at 1.5 to 323.1 at 3.0. Precision rises and recall
+646.8 accounts per cutoff at 1.5 to 314.2 at 3.0. Precision rises and recall
 falls with it, as for any shorter list of more overdue accounts. The tests
 check this on a synthetic case worked by hand and on the real extract.
 
@@ -455,7 +488,7 @@ check this on a synthetic case worked by hand and on the real extract.
 placed no order in the next 60 days, 41.4% in 90 and 34.4% in 120, and every
 precision figure falls with it. A precision is only meaningful next to the
 base rate of the same window: the flagged list's precision divided by the
-base rate runs from 1.21 (1.5, 60 days) to 1.69 (3.0, 120 days).
+base rate runs from 1.23 (1.5, 60 days) to 1.72 (3.0, 120 days).
 
 The Sensitivity sheet has one row per threshold and window. Python writes
 only the pooled counts; the rates are formulas such as
@@ -473,6 +506,74 @@ committed workbook's counts against the committed CSV.
 *`callbook chart-png --sheet Sensitivity --out docs/sensitivity.png`, from the
 committed workbook.*
 
+### Floor on the usual gap
+
+An account that orders every 3 days has a usual gap of 3, so 6 quiet days
+give it a ratio of 2.0 and a flag. A few quiet days are normal for anyone, so
+these flags are noise. The ratio now divides by the larger of the usual gap
+and a minimum usual gap (MinGap on the Assumptions sheet):
+
+    overdue ratio = days since last order / MAX(usual gap, minimum usual gap)
+
+On the Call List that is `=IF(MAX(F5,MinGap)>0,G5/MAX(F5,MinGap),"")`; the
+Usual gap column still shows the median, so the reader sees both. Setting
+MinGap to 0 gives the old rule back.
+
+The default had to come from data. The floor changes neither the cleaning,
+the days since the last order, the median gap nor whether the account
+ordered again, only the ratio. So `callbook backtest --floors` (full data,
+6.3 s wall clock) runs the 90-day backtest once and scores it at floors of
+0, 3, 7, 10, 14, 21 and 28 days, pooled over the same 15 full-window cutoffs
+as the Backtest sheet. The flat 90-day list, and so N, is the same at every
+floor (9,116 account-cutoffs, 5,726 with no order, 38.4% of the lost
+revenue). The output goes to `artifacts/backtest-gap-floor.csv`.
+
+| Floor (days) | Account-cutoffs with a usual gap below it | Precision, cadence list of length N | Revenue captured, cadence list | Flagged at 2.0 | Precision, flagged |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 0 | 55.6% (5,068) | 41.8% | 7,990 | 57.1% |
+| 3 | 59 | 55.6% (5,069) | 41.8% | 7,983 | 57.2% |
+| 7 | 396 | 55.7% (5,082) | 41.9% | 7,964 | 57.3% |
+| 10 | 961 | 56.0% (5,101) | 42.0% | 7,902 | 57.7% |
+| **14** | 1,732 | 56.3% (5,136) | 42.2% | 7,807 | 58.1% |
+| 21 | 4,311 | 57.1% (5,203) | 41.8% | 7,587 | 59.1% |
+| 28 | 6,985 | 57.7% (5,257) | 41.7% | 7,224 | 60.7% |
+
+29,283 scorable account-cutoffs are pooled; 12,066 placed no order in the
+next 90 days.
+
+- **Every floor makes the cadence list more precise**, and more so as it
+  rises: from 55.6% with no floor to 57.7% at 28 days. A higher floor pushes
+  fast buyers down the ratio ranking until only a long silence lifts them,
+  which is the flat rule's idea, and the flat rule is the more precise one
+  (62.8%).
+- **Revenue captured peaks at 14 days**: 42.2% against 41.8% with no floor,
+  then falls back to 41.8% at 21 and 41.7% at 28. Past 14 days the floor
+  also lowers the ratio of ordinary two- and three-week buyers, and the list
+  trades revenue for precision: more of its accounts do not come back
+  (5,203 at 21 days against 5,136 at 14), but they hold less revenue.
+- So **14 days is the default**: the floor with the most revenue captured,
+  and 0.7 points more precise than no floor. The same holds at the other two
+  windows of the sensitivity grid, run with `--window 60` (16 cutoffs) and
+  `--window 120` (14 cutoffs) over floors 0, 7, 10, 14 and 21: revenue
+  captured is highest at 14 days (37.4% against 37.0% with no floor at 60
+  days; 46.0% against 45.6% at 120 days), and precision rises with the floor
+  at both.
+- The effect is small. 14 days touches the 1,732 account-cutoffs (5.9%) with
+  a usual gap under two weeks, and the flagged list at threshold 2.0 gets
+  2.3% shorter (7,807 against 7,990). The cadence rule still loses to the
+  flat rule on precision.
+
+On the small committed extract (CI runs the sweep on it) only 25
+account-cutoffs have a usual gap under 14 days, and revenue captured goes
+from 46.5% with no floor to 46.7% at 14 and 47.6% at 28 days. The extract is
+too small to choose a floor from; the default comes from the full data.
+
+Tests check the floor by hand at, below and above 14 days in SQL (5 synthetic
+accounts with usual gaps of 3, 10, 14 and 20 days), in the workbook after
+LibreOffice recalculates it (and again with MinGap set to 0 and to 21), and
+check that rescoring one backtest at a floor gives the same lists as running
+the backtest at that floor.
+
 ## How to run
 
 Python 3.10 or newer.
@@ -487,20 +588,26 @@ callbook check            # recalculate in LibreOffice and print the Checks shee
 callbook chart-png --out charts.png   # render the Charts sheet to PNG with LibreOffice
 callbook backtest         # month-end cutoffs 2010-06-30 .. 2011-09-30, 90-day window
 callbook backtest --sensitivity   # thresholds 1.5-3 x windows 60/90/120 -> artifacts/backtest-sensitivity.csv
+callbook backtest --floors        # usual gap floors 0-28 days -> artifacts/backtest-gap-floor.csv
 callbook bench --recalc   # time each stage
 pytest                    # tests
 ```
 
 Options for `build`: `--as-of YYYY-MM-DD`, `--threshold 2.0`, `--min-orders 3`,
+`--min-gap 14` (the minimum usual gap in days; 0 for none),
 `--window 90` and `--flat-days 90` (for the Backtest sheet), `--no-backtest`
 (leave the Backtest and Sensitivity sheets out), `--no-sensitivity` (leave
 only the Sensitivity sheet out). With `--as-of`, the Backtest sheet's cutoffs
 stop at the last month-end on or before that date.
 Options for `backtest`: `--first` and `--last` (cutoff months), `--window 90`,
-`--threshold`, `--min-orders`, `--flat-days 90` (the flat rule it is compared
+`--threshold`, `--min-orders`, `--min-gap 14`, `--flat-days 90` (the flat rule it is compared
 with), and `--accounts-out FILE.csv` for one row per account per cutoff.
 With `--sensitivity`: `--thresholds 1.5,2,2.5,3`, `--windows 60,90,120` and
 `--sensitivity-out FILE.csv` (default `artifacts/backtest-sensitivity.csv`).
+With `--floors` (optionally a list such as `--floors 0,7,14`; the default is
+0,3,7,10,14,21,28): `--floor-out FILE.csv` (default
+`artifacts/backtest-gap-floor.csv`); `--window`, `--threshold` and
+`--flat-days` apply, `--min-gap` does not.
 
 The recalculation tests and `callbook check` need LibreOffice 24.8 or newer
 (XLOOKUP support), as `soffice` on the PATH or in the `SOFFICE` environment
@@ -508,7 +615,7 @@ variable. Without it those tests are skipped locally; CI installs a pinned
 LibreOffice and requires them. CI also builds a book from the committed
 extract, renders its Charts, Backtest and Sensitivity sheets with
 `callbook chart-png`, uploads the PNGs as a build artifact, and runs the
-sensitivity grid on the extract.
+sensitivity grid and the gap-floor sweep on the extract.
 
 ## Limitations
 
@@ -522,8 +629,12 @@ sensitivity grid on the extract.
 - 1,585 cancellations have no earlier kept line to net against (for example
   the order was placed before December 2009, when the data starts) and change
   nothing. Returns are not separated from cancellations in the source.
-- The overdue ratio is noisy for accounts with very short usual gaps: an account
-  that orders every 3 days is flagged after 6 quiet days.
+- The 14-day floor was chosen on this data at the 90-day window, where it
+  lifts revenue captured by 0.4 points; at 60 and 120 days it also scored
+  best of the floors tried. The differences are small, and a business with a
+  different buying rhythm would need its own sweep. Accounts with a usual gap
+  under 14 days are judged against 14 days, so a daily buyer gone quiet for
+  three weeks is not flagged until day 28.
 - The call order (rank) is fixed when the book is built. Changing the threshold
   in Excel changes the flags and totals, not the row order.
 - In the backtest the flat 90-day rule finds non-returning accounts more

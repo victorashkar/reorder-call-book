@@ -3,7 +3,7 @@
 ## Problem
 A sales operations analyst has to hand the sales team a weekly list of accounts to follow up. A flat rule such as "no order in 90 days" is late for accounts that order every two weeks and raises false alarms for accounts that order twice a year.
 
-The project is a small versioned Python package that turns real order lines into an Excel call book. Each account is judged against its own ordering rhythm (days since last order divided by its median gap between orders), and the list is ranked by trailing revenue at risk.
+The project is a small versioned Python package that turns real order lines into an Excel call book. Each account is judged against its own ordering rhythm (days since last order divided by its median gap between orders, with a floor on that gap for very frequent buyers), and the list is ranked by trailing revenue at risk.
 
 The rule is tested, not assumed. At past month-end cutoffs, using only earlier orders, the package compares it with the flat 90-day rule on which accounts then placed no order in the following window. Both are scored on a list of the same length, so the comparison is fair. The result is reported whichever rule wins.
 

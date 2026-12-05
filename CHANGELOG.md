@@ -57,3 +57,16 @@ All notable changes to this project are listed here.
   a Sensitivity sheet (`--no-sensitivity` leaves it out). On the full data the
   longest-silent list is more precise and the flagged list captures more
   revenue at all 12 settings.
+- The overdue ratio divides by the larger of the usual gap and a minimum
+  usual gap of 14 days: days since last order / MAX(usual gap, MinGap). MinGap
+  is a yellow cell on the Assumptions sheet (0 switches it off) and
+  `--min-gap` on `build` and `backtest`. An account that orders every 3 days
+  is no longer flagged after 6 quiet days. On the full data as of 2011-12-09
+  the call list drops 13 accounts (775 overdue instead of 788, GBP 480,186.03
+  at risk instead of GBP 664,507.49), among them customer 14156, which was
+  first.
+- New `callbook backtest --floors` scores one backtest at usual gap floors of
+  0, 3, 7, 10, 14, 21 and 28 days and writes `artifacts/backtest-gap-floor.csv`.
+  14 days captures the most non-returning revenue (42.2% against 41.8% with
+  no floor) and lifts the cadence rule's pooled precision from 55.6% to 56.3%;
+  the flat rule is still more precise (62.8%).
