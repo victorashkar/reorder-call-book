@@ -193,3 +193,21 @@ def test_committed_gap_floor_sweep_backs_the_default_and_the_book():
     assert sum(r[8] for r in full) == int(rows[14]["cadence_no_order"])
     assert sum(r[9] for r in full) == int(rows[14]["flat_no_order"])
     assert round(sum(r[10] for r in full), 2) == float(rows[14]["cadence_revenue_no_order"])
+
+
+def test_committed_artifact_carries_the_guard_rails():
+    """Full data, as of 2011-12-09: 3,154 accounts on rows 5 to 3158, 15 check rows
+    plus the "All checks" cell on row 19."""
+    wb = load_workbook(ARTIFACT)
+    rules = [(str(cf.sqref), r.formula) for cf in wb["Call List"].conditional_formatting for r in cf.rules]
+    assert rules == [("A5:L3158", ['$I5="OVERDUE"'])]
+    rules = [(str(cf.sqref), r.formula) for cf in wb["Checks"].conditional_formatting for r in cf.rules]
+    assert rules == [("E4:E19", ['"FAIL"'])]
+    assert wb["Checks"]["A19"].value == "All checks"
+    dvs = {(ws, str(d.sqref)): (d.type, d.formula1, d.formula2)
+           for ws in ("Assumptions", "Account Lookup") for d in wb[ws].data_validations.dataValidation}
+    assert dvs == {
+        ("Assumptions", "B3"): ("date", "DATE(2011,12,9)", "DATE(2012,11,30)"),
+        ("Assumptions", "B4"): ("decimal", "1.0", "10.0"),
+        ("Account Lookup", "B3"): ("list", "CallCustomer", None),
+    }
