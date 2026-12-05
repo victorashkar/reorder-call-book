@@ -200,3 +200,26 @@ def test_committed_artifact_carries_the_guard_rails():
         ("Assumptions", "B4"): ("decimal", "1.0", "10.0"),
         ("Account Lookup", "B3"): ("list", "CallCustomer", None),
     }
+
+
+@pytest.mark.parametrize("rows", [
+    [],                                                       # header only
+    [["1", "22423", "X", "1", "2011-03-01 10:00:00", "5.0", "", "United Kingdom",
+      "Year 2010-2011", "2"]],                                # every line dropped
+], ids=["header_only", "no_kept_lines"])
+def test_build_with_no_kept_lines_says_so(tmp_path, capsys, rows):
+    import csv
+
+    from callbook.fetch import CSV_HEADER
+
+    src = tmp_path / "raw.csv"
+    with open(src, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(CSV_HEADER)
+        w.writerows(rows)
+    out = tmp_path / "book.xlsx"
+    assert main(["build", "--source", str(src), "--out", str(out)]) == 2
+    err = capsys.readouterr().err
+    assert f"no kept order lines in {src}" in err
+    assert f"{len(rows)} raw lines" in err
+    assert not out.exists()

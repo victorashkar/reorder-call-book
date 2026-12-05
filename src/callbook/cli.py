@@ -48,10 +48,14 @@ def cmd_build(args) -> int:
     source = Path(args.source) if args.source else (RAW_CSV if RAW_CSV.exists() else EXTRACT_CSV)
     as_of = dt.date.fromisoformat(args.as_of) if args.as_of else None
     started = time.perf_counter()
-    result = build(source, Path(args.out), as_of=as_of, threshold=args.threshold,
-                   min_orders=args.min_orders, min_gap=args.min_gap, backtest=not args.no_backtest,
-                   sensitivity=not args.no_sensitivity,
-                   window_days=args.window, flat_days=args.flat_days)
+    try:
+        result = build(source, Path(args.out), as_of=as_of, threshold=args.threshold,
+                       min_orders=args.min_orders, min_gap=args.min_gap,
+                       backtest=not args.no_backtest, sensitivity=not args.no_sensitivity,
+                       window_days=args.window, flat_days=args.flat_days)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     seconds = time.perf_counter() - started
     rep = result.clean_report
     print(f"source        {source}")

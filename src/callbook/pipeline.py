@@ -175,6 +175,12 @@ def build(
     report = clean(con)
     if not report.reconciles:
         raise RuntimeError(f"cleaning does not reconcile: {report}")
+    if report.kept_rows == 0:
+        # Nothing to score: say why instead of failing later on a missing as-of date.
+        con.close()
+        dropped = ", ".join(f"{k} {v:,}" for k, v in report.excluded.items() if v) or "none"
+        raise ValueError(f"no kept order lines in {raw_csv}: {report.raw_rows:,} raw lines, "
+                         f"excluded: {dropped}")
     used_as_of = score(con, as_of=as_of, min_orders=min_orders, min_gap=min_gap)
     inputs = gather_inputs(con, used_as_of, report, threshold, min_orders, min_gap)
     if backtest:

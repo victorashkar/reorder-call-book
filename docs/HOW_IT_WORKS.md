@@ -103,7 +103,7 @@ checked against these rules in this order:
 
 | Reason | Why it is dropped |
 |---|---|
-| unparseable | the quantity, date or price is not a number or date |
+| unparseable | the quantity, date or price is not a number or date, or the customer ID is not a positive whole number |
 | sheet_overlap | 1 to 9 December 2010 is in both sheets of the source workbook; the earlier sheet's copy is dropped |
 | missing_customer_id | an order with no customer cannot go on a call list |
 | non_product_code | postage, carriage, discounts, bank charges, fees, manual adjustments, test items, gift vouchers (cancelled ones too) |
@@ -111,6 +111,12 @@ checked against these rules in this order:
 | non_positive_quantity | returns not marked as cancellations |
 | non_positive_price | free or zero-price lines |
 | duplicate_line | an exact copy of another line on the same sheet |
+
+Before these rules run, each customer ID is tidied into one form: "12345",
+" 12345 ", "12345.0" (how a spreadsheet or pandas export often writes it) and
+"012345" are all customer 12345, so one customer is never split into two
+accounts with half the orders each. The source file has 0 IDs that need this;
+it matters when the CSV comes from somewhere else.
 
 Then cancellations are netted. A cancellation is a line whose invoice number
 starts with C and whose quantity is negative. It says "take back this many

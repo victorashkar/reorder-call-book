@@ -42,6 +42,8 @@ def score(
     if min_gap < 0:
         raise ValueError("min_gap must be 0 or more days")
     as_of = as_of or latest_order_date(con)
+    if as_of is None:
+        raise ValueError("no kept order lines to score")
     run_script(con, "cadence.sql", {
         "as_of": f"DATE '{as_of.isoformat()}'",
         "min_orders": str(int(min_orders)),

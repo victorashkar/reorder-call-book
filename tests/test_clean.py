@@ -267,3 +267,79 @@ def test_sql_netting_matches_plain_python_on_the_full_data():
     report = clean(con)
     assert report.reconciles
     assert _check_against_python(con) > 0
+
+
+# Customer IDs as they arrive from other exports. A CSV saved from pandas or a
+# spreadsheet often writes the ID as 12345.0 or with a stray space or leading
+# zero; those are the same customer and must become one account. An ID that is
+# not a whole number cannot be matched to anyone and is counted, not crashed on.
+
+def test_customer_id_formatting_does_not_split_an_account(raw_con):
+    # Four orders a month apart by one customer, the ID written four ways.
+    # Hand count: 1 account, 4 order days, gaps 31, 28, 31 days -> median 31.
+    con = raw_con([
+        line("900", "22423", 1, "2010-01-01 10:00:00", 5.0, "12345", row=2),
+        line("901", "22423", 1, "2010-02-01 10:00:00", 5.0, " 12345 ", row=3),
+        line("902", "22423", 1, "2010-03-01 10:00:00", 5.0, "12345.0", row=4),
+        line("903", "22423", 1, "2010-04-01 10:00:00", 5.0, "012345", row=5),
+    ])
+    report = clean(con)
+    assert report.kept_rows == 4 and report.reconciles
+    assert con.execute("SELECT DISTINCT customer_id FROM clean_lines").fetchall() == [("12345",)]
+
+    from callbook.cadence import score
+    score(con)
+    assert con.execute(
+        "SELECT customer_id, orders, median_gap_days, scorable FROM account_cadence"
+    ).fetchall() == [("12345", 4, 31.0, True)]
+
+
+def test_customer_id_formatting_does_not_hide_a_duplicate_line(raw_con):
+    # The same line twice, the second copy with the ID as a float: one is a duplicate.
+    con = raw_con([
+        line("910", "22423", 2, D, 5.0, "12345", row=2),
+        line("910", "22423", 2, D, 5.0, "12345.0", row=3),
+    ])
+    report = clean(con)
+    assert report.kept_rows == 1 and report.excluded["duplicate_line"] == 1
+
+
+def test_customer_id_that_is_not_a_whole_number_is_unparseable(raw_con):
+    con = raw_con([
+        line("920", "22423", 1, D, 5.0, "12345", row=2),     # kept
+        line("921", "22423", 1, D, 5.0, "ABC", row=3),       # not a number
+        line("922", "22423", 1, D, 5.0, "12345.5", row=4),   # not a whole number
+        line("923", "22423", 1, D, 5.0, "-12345", row=5),    # not a positive ID
+        line("924", "22423", 1, D, 5.0, "   ", row=6),       # blank: still missing
+    ])
+    report = clean(con)
+    assert reasons(con) == {
+        "920/22423/2": None,
+        "921/22423/3": "unparseable",
+        "922/22423/4": "unparseable",
+        "923/22423/5": "unparseable",
+        "924/22423/6": "missing_customer_id",
+    }
+    assert report.raw_rows == 5 and report.kept_rows == 1 and report.reconciles
+
+
+def test_build_survives_float_and_text_customer_ids(tmp_path):
+    # Before the fix the float ID crashed gather_inputs (int('12345.0')) and the
+    # text ID crashed DuckDB (CAST('ABC' AS BIGINT)) instead of being counted.
+    import csv
+
+    from callbook.fetch import CSV_HEADER
+    from callbook.pipeline import build
+
+    rows = [line(str(930 + i), "22423", 1, f"2010-0{i + 1}-01 10:00:00", 5.0, "12345.0", row=i + 2)
+            for i in range(4)]
+    rows.append(line("940", "22423", 1, "2010-04-01 10:00:00", 5.0, "ABC", row=6))
+    src = tmp_path / "raw.csv"
+    with open(src, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(CSV_HEADER)
+        w.writerows(rows)
+    result = build(src, tmp_path / "book.xlsx", backtest=False)
+    assert result.clean_report.kept_rows == 4
+    assert result.clean_report.excluded["unparseable"] == 1
+    assert [a.customer_id for a in result.inputs.accounts] == [12345]
