@@ -94,3 +94,10 @@ All notable changes to this project are listed here.
   `scripts/capture_screenshot.py`). `docs/preview-capture.json` ties the images
   to the page data and workbook hashes; a test fails when they are stale, and
   an optional CI job captures again and compares.
+- New `callbook excel-check` command: reads the XML inside an .xlsx and checks
+  it against rules desktop Excel enforces and LibreOffice does not (content
+  types, internal links, sheet and range names, `_xlfn.` prefixes on newer
+  functions, validation message lengths, and the pivot cache links and
+  counts). The committed workbook passes all seven groups; CI runs it on a
+  fresh book and on the committed one. `docs/EXCEL_CHECKLIST.md` lists the
+  steps still to be done by hand in desktop Excel, none of them confirmed yet.

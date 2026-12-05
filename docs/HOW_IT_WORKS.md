@@ -252,7 +252,33 @@ every rebuilt cell must match SQL.
 
 Not checked yet: opening and refreshing the file in desktop Excel. LibreOffice
 handles it, but Excel is stricter about pivot files, and that will only be
-claimed once someone has done it by hand.
+claimed once someone has done it by hand (see the next section).
+
+## Where Excel is stricter than LibreOffice
+
+Because the .xlsx is a zip of XML files, some mistakes in it only matter to
+Excel. Three examples:
+
+- Every file in the zip must be listed in `[Content_Types].xml`. A copy with
+  the pivot table's entry removed opened in LibreOffice with no message and
+  every check PASS. Excel requires the entry, and a file that breaks its rules
+  gets the "We found a problem with some content" repair prompt.
+- XLOOKUP is newer than the 2007 file format, so Excel saves it as
+  `_xlfn.XLOOKUP`. Without the prefix Excel shows `#NAME?`. (LibreOffice
+  26.8 did the same on a test copy, so this one the formula tests would also
+  catch.)
+- The workbook, the pivot table and the pivot cache each name the cache by a
+  number. If the pivot table says cache 2 and the workbook only lists cache 1,
+  the pivot table points at nothing.
+
+`callbook excel-check` unzips the file and checks rules like these without
+needing Excel. On the committed workbook it reads 33 parts, 57 named ranges
+and 17,466 formulas and finds no problem. The tests also break a copy on
+purpose in 23 different ways and check that each break is reported, so a
+checker that waved everything through would fail. What it cannot tell you is
+how Excel actually behaves when you open the file, refresh the pivot or
+change the threshold; `docs/EXCEL_CHECKLIST.md` lists those ten steps, and
+none has been done by hand yet.
 
 ## Charts (the Charts sheet)
 

@@ -135,8 +135,9 @@ flowchart LR
 | `sensitivity_sheet.py` | write the Sensitivity sheet: one row per threshold and window, rates as formulas, three threshold-by-window grids read back with `SUMIFS` |
 | `gapfloor.py` | run the backtest once and rescore it at each floor on the usual gap; write the sweep to CSV |
 | `preview.py` | read four sheets of the recalculated workbook into `site/data.json` and write `site/index.html`, which embeds the same JSON and links the workbook |
+| `xlsxcheck.py` | read the XML inside the .xlsx and check it against rules desktop Excel enforces: content types, links between parts, names, `_xlfn.` prefixes, pivot cache links and counts |
 | `bench.py` | time each stage |
-| `cli.py` | `callbook fetch / extract / build / check / chart-png / preview / backtest / bench` |
+| `cli.py` | `callbook fetch / extract / build / check / excel-check / chart-png / preview / backtest / bench` |
 
 ## Results
 
@@ -668,6 +669,7 @@ callbook build --source data/extract/online_retail_ii_extract.csv --out /tmp/boo
 callbook fetch            # download the full dataset (about 45 MB) to data/raw/
 callbook build            # full data -> artifacts/reorder-call-book.xlsx
 callbook check            # recalculate in LibreOffice and print the Checks sheet
+callbook excel-check      # check the package XML against rules desktop Excel enforces
 callbook chart-png --out charts.png   # render the Charts sheet to PNG with LibreOffice
 callbook preview          # recalculate and write site/data.json and site/index.html
 callbook backtest         # month-end cutoffs 2010-06-30 .. 2011-09-30, 90-day window
@@ -706,7 +708,7 @@ variable. Without it those tests are skipped locally; CI installs a pinned
 LibreOffice and requires them. The test that opens the preview page in a browser
 needs Chrome or Chromium (on the PATH, or in the `CHROME` environment
 variable) and is skipped without it; GitHub's Ubuntu runners include Chrome. CI also builds a book from the committed
-extract, writes its preview page with `callbook preview`, renders its Charts,
+extract, runs `callbook excel-check` on it and on the committed workbook, writes its preview page with `callbook preview`, renders its Charts,
 Backtest and Sensitivity sheets with `callbook chart-png`, uploads the PNGs as
 a build artifact, and runs the
 sensitivity grid and the gap-floor sweep on the extract. An optional second
@@ -755,9 +757,11 @@ is skipped; the other capture tests need only the standard library.
   retailer's records, not a sales territory, and 12 customers have more than one.
 - Account owners are synthetic. A real team would split accounts by territory,
   size or relationship; a hash split balances account counts, not revenue.
-- Formulas are verified in LibreOffice. The workbook uses the `_xlfn.` prefix
-  Excel expects for XLOOKUP, but behaviour in desktop Excel has not been
-  confirmed by hand.
+- Formulas are verified in LibreOffice. `callbook excel-check` reads the file's
+  XML and confirms the parts Excel is strict about (content types, links,
+  names, the `_xlfn.` prefix on XLOOKUP, the pivot cache), but behaviour in
+  desktop Excel has not been confirmed by hand. The ten steps to do so are in
+  `docs/EXCEL_CHECKLIST.md`; none is confirmed yet.
 - The pivot table is verified by unzipping the file and by LibreOffice, which
   opens it, rebuilds it and keeps it as a pivot when saving. That desktop Excel
   opens it without a repair prompt and refreshes it (on open or with Refresh)
