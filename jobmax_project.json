@@ -2,7 +2,7 @@
   "name": "reorder-call-book",
   "language": "Python",
   "tech": [
-    "Microsoft Excel (XLOOKUP, SUMIFS, SUMPRODUCT, named ranges, native pivot table, native charts)",
+    "Microsoft Excel (XLOOKUP, SUMIFS, SUMPRODUCT, named ranges, native pivot table, native charts, data validation, conditional formatting)",
     "Python",
     "SQL (DuckDB)",
     "openpyxl (pivot cache, pivot table and chart objects)",
