@@ -181,3 +181,129 @@ def format_result(result: BacktestResult) -> str:
             f"{r.cutoff}  {r.window_end}  {r.accounts:>8,}  {r.scorable:>8,}  "
             f"{r.flagged:>7,}  {r.non_returning:>8,}  {r.flagged_non_returning:>17,}{note}")
     return "\n".join(lines)
+
+
+# --- Comparing the cadence rule with the flat rule at equal list length -------------
+
+FLAT_RULE_DAYS = 90
+
+
+@dataclass(frozen=True)
+class RuleScore:
+    """One rule's list at one cutoff (or pooled over several)."""
+    listed: int                    # accounts on the list (N)
+    hits: int                      # listed accounts with no order in the window
+    revenue_hit: object            # trailing 12-month revenue of those hits (Decimal)
+
+    def precision(self) -> float | None:
+        return self.hits / self.listed if self.listed else None
+
+
+@dataclass(frozen=True)
+class CutoffComparison:
+    cutoff: dt.date
+    window_complete: bool
+    scorable: int
+    non_returning: int             # scorable accounts with no order in the window
+    revenue_non_returning: object  # their trailing 12-month revenue (Decimal)
+    cadence: RuleScore             # top N scorable accounts by overdue ratio
+    flat: RuleScore                # scorable accounts with days since last >= flat_days
+
+    def recall(self, rule: RuleScore) -> float | None:
+        return rule.hits / self.non_returning if self.non_returning else None
+
+    def revenue_share(self, rule: RuleScore) -> float | None:
+        if not self.revenue_non_returning:
+            return None
+        return float(rule.revenue_hit / self.revenue_non_returning)
+
+
+def cadence_order(row) -> tuple:
+    """Sort key for the cadence list: highest overdue ratio first; ties go to the
+    longer silence, then the larger trailing revenue, then the lower customer ID."""
+    customer_id, days, ratio, revenue, _ = row
+    return (-ratio, -days, -revenue, customer_id)
+
+
+def compare_rules(
+    con: duckdb.DuckDBPyConnection,
+    result: BacktestResult,
+    flat_days: int = FLAT_RULE_DAYS,
+) -> list[CutoffComparison]:
+    """Score both rules on the backtest_accounts rows left by run_backtest.
+
+    Only scorable accounts take part, so both rules choose from the same pool. The
+    flat rule lists every scorable account with at least `flat_days` days since its
+    last order; that count is N. The cadence rule lists the N scorable accounts
+    with the highest overdue ratio, whatever the threshold.
+    """
+    out = []
+    for r in result.cutoffs:
+        rows = con.execute(
+            "SELECT customer_id, days_since_last, overdue_ratio, revenue_12m, returned "
+            "FROM backtest_accounts WHERE cutoff = ? AND scorable", [r.cutoff]).fetchall()
+        flat = [row for row in rows if row[1] >= flat_days]
+        cadence = sorted(rows, key=cadence_order)[:len(flat)]
+
+        def rule(listed):
+            lost = [row for row in listed if not row[4]]
+            return RuleScore(len(listed), len(lost), sum((row[3] for row in lost), start=0))
+
+        lost = [row for row in rows if not row[4]]
+        out.append(CutoffComparison(
+            r.cutoff, r.window_complete, len(rows), len(lost),
+            sum((row[3] for row in lost), start=0), rule(cadence), rule(flat)))
+    return out
+
+
+def pool(comparisons: list[CutoffComparison]) -> CutoffComparison | None:
+    """Add up counts and revenue over the cutoffs whose window is fully observed.
+
+    The same account can appear at several cutoffs; each cutoff counts it again, as
+    a team calling every month would meet it again.
+    """
+    done = [c for c in comparisons if c.window_complete]
+    if not done:
+        return None
+
+    def total(get):
+        return sum((get(c) for c in done), start=0)
+
+    def rule(get):
+        return RuleScore(total(lambda c: get(c).listed), total(lambda c: get(c).hits),
+                         total(lambda c: get(c).revenue_hit))
+
+    return CutoffComparison(
+        None, True, total(lambda c: c.scorable), total(lambda c: c.non_returning),
+        total(lambda c: c.revenue_non_returning),
+        rule(lambda c: c.cadence), rule(lambda c: c.flat))
+
+
+def _pct(x: float | None) -> str:
+    return "-" if x is None else f"{x:.1%}"
+
+
+def format_comparison(comparisons: list[CutoffComparison], flat_days: int = FLAT_RULE_DAYS) -> str:
+    lines = [
+        f"cadence rule (top N by overdue ratio) vs flat rule ({flat_days}+ days since last "
+        f"order); N = length of the flat list; scorable accounts only",
+        f"{'cutoff':<10}  {'N':>5}  {'no order':>8}  {'base':>6}  "
+        f"{'precision':>15}  {'recall':>15}  {'revenue captured':>17}",
+        f"{'':<10}  {'':>5}  {'':>8}  {'rate':>6}  "
+        f"{'cadence':>7} {'flat':>7}  {'cadence':>7} {'flat':>7}  {'cadence':>8} {'flat':>8}",
+    ]
+
+    def row(label, c, note=""):
+        base = c.non_returning / c.scorable if c.scorable else None
+        return (f"{label:<10}  {c.flat.listed:>5,}  {c.non_returning:>8,}  {_pct(base):>6}  "
+                f"{_pct(c.cadence.precision()):>7} {_pct(c.flat.precision()):>7}  "
+                f"{_pct(c.recall(c.cadence)):>7} {_pct(c.recall(c.flat)):>7}  "
+                f"{_pct(c.revenue_share(c.cadence)):>8} {_pct(c.revenue_share(c.flat)):>8}{note}")
+
+    for c in comparisons:
+        lines.append(row(str(c.cutoff), c, "" if c.window_complete else "  window runs past the data"))
+    pooled = pool(comparisons)
+    if pooled is not None:
+        lines.append(row("pooled", pooled,
+                         f"  ({sum(c.window_complete for c in comparisons)} cutoffs with a full window)"))
+    return "\n".join(lines)

@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from . import __version__
-from .backtest import DEFAULT_WINDOW_DAYS, FIRST_CUTOFF, LAST_CUTOFF
+from .backtest import DEFAULT_WINDOW_DAYS, FIRST_CUTOFF, FLAT_RULE_DAYS, LAST_CUTOFF
 from .cadence import DEFAULT_MIN_ORDERS
 from .workbook import DEFAULT_THRESHOLD
 
@@ -113,7 +113,7 @@ def cmd_chart_png(args) -> int:
 
 
 def cmd_backtest(args) -> int:
-    from .backtest import format_result, month_ends, run_backtest
+    from .backtest import compare_rules, format_comparison, format_result, month_ends, run_backtest
     from .sqlrun import connect, load_raw_csv
 
     source = Path(args.source) if args.source else (RAW_CSV if RAW_CSV.exists() else EXTRACT_CSV)
@@ -127,6 +127,8 @@ def cmd_backtest(args) -> int:
                           min_orders=args.min_orders)
     print(f"source {source}")
     print(format_result(result))
+    print()
+    print(format_comparison(compare_rules(con, result, args.flat_days), args.flat_days))
     if args.accounts_out:
         out = Path(args.accounts_out)
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -187,6 +189,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="days after the cutoff in which an order counts as a return")
     p.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD)
     p.add_argument("--min-orders", type=int, default=DEFAULT_MIN_ORDERS)
+    p.add_argument("--flat-days", type=int, default=FLAT_RULE_DAYS,
+                   help="days since last order for the flat rule the cadence rule is compared with")
     p.add_argument("--accounts-out", help="also write one CSV row per account per cutoff")
     p.set_defaults(func=cmd_backtest)
 
