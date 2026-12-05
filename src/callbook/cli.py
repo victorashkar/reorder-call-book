@@ -1,4 +1,4 @@
-"""Command line: callbook fetch | extract | build | check | chart-png | bench."""
+"""Command line: callbook fetch | extract | build | check | chart-png | backtest | bench."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from . import __version__
+from .backtest import DEFAULT_WINDOW_DAYS, FIRST_CUTOFF, LAST_CUTOFF
 from .cadence import DEFAULT_MIN_ORDERS
 from .workbook import DEFAULT_THRESHOLD
 
@@ -111,6 +112,32 @@ def cmd_chart_png(args) -> int:
     return 0
 
 
+def cmd_backtest(args) -> int:
+    from .backtest import format_result, month_ends, run_backtest
+    from .sqlrun import connect, load_raw_csv
+
+    source = Path(args.source) if args.source else (RAW_CSV if RAW_CSV.exists() else EXTRACT_CSV)
+    cutoffs = month_ends(dt.date.fromisoformat(args.first), dt.date.fromisoformat(args.last))
+    if not cutoffs:
+        print("no month-end between --first and --last", file=sys.stderr)
+        return 2
+    con = connect()
+    load_raw_csv(con, source)
+    result = run_backtest(con, cutoffs, window_days=args.window, threshold=args.threshold,
+                          min_orders=args.min_orders)
+    print(f"source {source}")
+    print(format_result(result))
+    if args.accounts_out:
+        out = Path(args.accounts_out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        con.execute(f"COPY (SELECT * FROM backtest_accounts ORDER BY cutoff, "
+                    f"CAST(customer_id AS BIGINT)) TO '{str(out).replace(chr(39), chr(39) * 2)}' "
+                    "(HEADER, DELIMITER ',')")
+        print(f"wrote {out}")
+    con.close()
+    return 0
+
+
 def cmd_bench(args) -> int:
     from .bench import bench, format_result
 
@@ -151,6 +178,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--sheet", default="Charts")
     p.add_argument("--out", default="charts.png")
     p.set_defaults(func=cmd_chart_png)
+
+    p = sub.add_parser("backtest", help="score accounts at past month-ends with no future data")
+    p.add_argument("--source", help="raw CSV (default: full data if fetched, else the extract)")
+    p.add_argument("--first", default=FIRST_CUTOFF.isoformat(), help="first cutoff month (YYYY-MM-DD)")
+    p.add_argument("--last", default=LAST_CUTOFF.isoformat(), help="last cutoff month (YYYY-MM-DD)")
+    p.add_argument("--window", type=int, default=DEFAULT_WINDOW_DAYS,
+                   help="days after the cutoff in which an order counts as a return")
+    p.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD)
+    p.add_argument("--min-orders", type=int, default=DEFAULT_MIN_ORDERS)
+    p.add_argument("--accounts-out", help="also write one CSV row per account per cutoff")
+    p.set_defaults(func=cmd_backtest)
 
     p = sub.add_parser("bench", help="time each build stage (median of several runs)")
     p.add_argument("--source", action="append", default=[],
