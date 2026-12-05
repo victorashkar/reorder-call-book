@@ -1,4 +1,4 @@
-"""Command line: callbook fetch | extract | build | check | chart-png | preview | backtest | bench."""
+"""Command line: callbook fetch | extract | build | check | excel-check | chart-png | preview | backtest | bench."""
 
 from __future__ import annotations
 
@@ -115,6 +115,22 @@ def cmd_check(args) -> int:
         print(f"{result or '':<5} {label:<42} {shown!s:>14} {'' if expected is None else expected!s:>14}")
         if label != "All checks" and result != "PASS":
             failed += 1
+    return 1 if failed else 0
+
+
+def cmd_excel_check(args) -> int:
+    from .xlsxcheck import package_report, package_summary
+
+    path = Path(args.workbook)
+    report = package_report(path)
+    failed = 0
+    for group, problems in report.items():
+        print(f"{'PASS' if not problems else 'FAIL':<5} {group}")
+        for p in problems:
+            print(f"      {p}")
+        failed += len(problems)
+    counts = ", ".join(f"{v} {k}" for k, v in package_summary(path).items())
+    print(f"checked {counts}")
     return 1 if failed else 0
 
 
@@ -267,6 +283,11 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("check", help="recalculate a workbook in LibreOffice and print its Checks sheet")
     p.add_argument("workbook", nargs="?", default=str(ARTIFACT))
     p.set_defaults(func=cmd_check)
+
+    p = sub.add_parser("excel-check",
+                       help="check the .xlsx package XML against rules desktop Excel enforces")
+    p.add_argument("workbook", nargs="?", default=str(ARTIFACT))
+    p.set_defaults(func=cmd_excel_check)
 
     p = sub.add_parser("chart-png", help="render the Charts sheet to PNG with LibreOffice")
     p.add_argument("workbook", nargs="?", default=str(ARTIFACT))
