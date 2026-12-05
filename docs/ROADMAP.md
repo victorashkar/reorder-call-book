@@ -25,7 +25,7 @@ The rest of `docs/DESIGN.md` is built one pull request at a time, in this order:
 16. Benchmark extended to the backtest; README results regenerated from the real data. Done; on the full data the backtest and sensitivity grid are 89.1% of a 23.1 s build, and the pivot 49.0% of the workbook write.
 17. Architecture diagram updated for the full system.
 18. CHANGELOG.md and a 0.2.0 release. Done; a test keeps the version in `pyproject.toml`, `__init__.py` and the newest CHANGELOG heading the same.
-19. README CI badge, "What I learned" and "Next steps".
+19. README CI badge, "What I learned" and "Next steps". Done; the badge points at ci.yml on main, and a test checks each figure in "What I learned" on the full data.
 20. v1.0.0 release.
 
 Pivot refresh in desktop Excel will be stated as confirmed only after someone

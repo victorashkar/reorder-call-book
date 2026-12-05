@@ -1,4 +1,4 @@
-"""Facts for the README's "What I learned": TRY_CAST pushdown and median against mean gap.
+"""The facts behind the README's "What I learned" and "Next steps" sections, and its CI badge.
 
 Synthetic accounts and lines below are made up in code; the full-data test
 reads the real UCI file when it has been fetched.
@@ -6,6 +6,7 @@ reads the real UCI file when it has been fetched.
 
 import csv
 import datetime as dt
+import re
 
 import duckdb
 import pytest
@@ -16,7 +17,16 @@ from callbook.fetch import CSV_HEADER
 from callbook.sqlrun import connect, load_raw_csv, run_script
 from conftest import REPO, line
 
+README = REPO / "README.md"
+ROADMAP = REPO / "docs" / "ROADMAP.md"
+CI = REPO / ".github" / "workflows" / "ci.yml"
 RAW_CSV = REPO / "data" / "raw" / "online_retail_ii.csv"
+
+
+def _section(text, heading):
+    start = text.index(heading + "\n")
+    nxt = text.find("\n## ", start + len(heading))
+    return text[start:] if nxt == -1 else text[start:nxt]
 
 
 # --- DuckDB pushes TRY_CAST into the CSV reader -------------------------------
@@ -111,3 +121,50 @@ def test_mean_gap_comparison_on_the_full_data_matches_the_readme():
     assert (got["flagged_by_median"], got["flagged_by_mean"], got["flagged_by_both"]) == (775, 683, 670)
     assert f"{got['revenue_12m_by_median']:,.2f}" == "480,186.03"
     assert f"{got['revenue_12m_by_mean']:,.2f}" == "362,319.75"
+    # The README's example: one 358-day gap pulls customer 18251's mean to 90 days.
+    gaps = [r[0] for r in con.execute(
+        "SELECT date_diff('day', lag(order_date) OVER (ORDER BY order_date), order_date) "
+        "FROM order_days WHERE customer_id = '18251' ORDER BY order_date").fetchall()][1:]
+    median_gap, since = con.execute(
+        "SELECT median_gap_days, days_since_last FROM account_cadence "
+        "WHERE customer_id = '18251'").fetchone()
+    assert (median_gap, max(gaps), sum(gaps) / len(gaps), since) == (24, 358, 90, 87)
+    assert round(since / median_gap, 1) == 3.6 and round(since / 90, 2) == 0.97
+
+
+# --- README -------------------------------------------------------------------
+
+BADGE = ("[![CI](https://github.com/victorashkar/reorder-call-book/actions/workflows/ci.yml/badge.svg"
+         "?branch=main)](https://github.com/victorashkar/reorder-call-book/actions/workflows/ci.yml"
+         "?query=branch%3Amain)")
+
+
+def test_readme_badge_points_at_ci_yml_on_main():
+    text = README.read_text()
+    assert text.splitlines()[2] == BADGE
+    assert CI.exists()
+
+
+def test_ci_runs_on_push_and_pull_request():
+    on = re.search(r"^on:\n((?:  .*\n)+)", CI.read_text(), re.M).group(1)
+    assert "  push:" in on and "  pull_request:" in on
+
+
+def test_what_i_learned_quotes_the_measured_figures():
+    learned = _section(README.read_text(), "## What I learned")
+    for fact in ("ConversionException", "0 unparseable", "24.8", "26.8.3.1",
+                 "2,008 of the 3,154", "shorter for 498", "equal for 648", "1.10",
+                 "18251", "358-day", "775 accounts", "683", "670", "105 only", "13 only",
+                 "480,186.03", "362,319.75"):
+        assert fact in learned, fact
+
+
+def test_next_steps_are_the_open_roadmap_items():
+    steps = _section(README.read_text(), "## Next steps")
+    roadmap = ROADMAP.read_text()
+    open_items = [m.group(1) for m in re.finditer(r"^(\d+)\. (?!.*Done)", roadmap, re.M)]
+    assert "19" not in open_items, "mark item 19 done in docs/ROADMAP.md"
+    assert "20" in open_items and "v1.0.0" in steps
+    # The desktop Excel checks are the open part of items 4, 5, 8 and 15.
+    assert "docs/EXCEL_CHECKLIST.md" in steps and "not yet checked by hand" in roadmap
+

@@ -1,5 +1,7 @@
 # reorder-call-book
 
+[![CI](https://github.com/victorashkar/reorder-call-book/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/victorashkar/reorder-call-book/actions/workflows/ci.yml?query=branch%3Amain)
+
 A Python package that turns real public order lines into an Excel call book for
 a sales team: which accounts have gone quiet for longer than their own usual gap
 between orders, ranked by the revenue at risk. The workbook is the product. Its
@@ -832,6 +834,58 @@ is skipped; the other capture tests need only the standard library.
   the eleven sheets.
 - The pivot's source is the fixed range `Data!A1:E25432`. Rows added below it
   are not picked up by a refresh unless the source range is changed.
+
+## What I learned
+
+Three things took longer than they should have. Each figure below comes from
+running this code; `tests/test_learned.py` repeats them.
+
+**DuckDB moved my TRY_CASTs into the CSV reader.** The cleaning SQL reads every
+raw column as text and uses `TRY_CAST`, so a quantity of "twelve" becomes NULL
+and is counted as `unparseable` instead of stopping the build. With
+`raw_lines` as a view over `read_csv`, DuckDB (2.0.1 here) pushes those casts
+into the reader, and the reader raises: two synthetic lines, the second with
+quantity "twelve", end in a `ConversionException` ("Conversion Error: CSV
+Error on Line: 3").
+Loading the file into a table first keeps the casts out of the reader; the
+same two lines then give 1 kept line and 1 `unparseable`. The full data has
+0 unparseable lines, so the count is a guard, not a fix for real damage.
+
+**The LibreOffice version decides whether the tests mean anything.** openpyxl
+writes formulas but cannot calculate them, so the tests recalculate the book
+in headless LibreOffice and compare it with SQL and Python. XLOOKUP arrived in
+LibreOffice 24.8, and the LibreOffice in Ubuntu 24.04's own packages is 24.2.
+CI therefore downloads a pinned 26.8.3.1 from the LibreOffice archive and sets
+`REQUIRE_LIBREOFFICE=1`, so a missing LibreOffice fails the run instead of
+skipping the tests; the local runs for this README used 26.8.3.1 too. Passing
+in LibreOffice is still not passing in Excel: desktop Excel also wants the
+`_xlfn.` prefix on XLOOKUP, which LibreOffice does not check, so
+`callbook excel-check` reads it from the XML.
+
+**The median gap and the mean gap give different lists.** On the full data at
+2011-12-09 (threshold 2, 14-day floor), the mean gap is longer than the median
+for 2,008 of the 3,154 scored accounts, shorter for 498 and equal for 648; the
+median of mean / median is 1.10. One long pause pulls the mean up. Customer
+18251 has a median gap of 24 days but a mean of 90, because of one 358-day
+gap; 87 days since the last order is 3.6 times the median and 0.97 times the
+mean. Dividing by the median flags 775 accounts with GBP 480,186.03 of
+trailing 12-month revenue; dividing by the mean would flag 683 with GBP
+362,319.75. 670 are on both lists, 105 only on the median's and 13 only on the
+mean's. The backtest scores the median rule only, so whether the mean would
+predict lost customers better is not measured.
+
+## Next steps
+
+From the rest of `docs/ROADMAP.md`:
+
+1. Work through the ten desktop Excel steps in `docs/EXCEL_CHECKLIST.md`
+   (open without a repair prompt, XLOOKUP results, the Checks sheet, pivot
+   refresh, the threshold change, data validation, the charts, save and
+   reopen). None is confirmed by hand yet; the pivot refresh, the charts and
+   the Backtest chart in desktop Excel are the open part of roadmap items 4,
+   5 and 8.
+2. Release v1.0.0 (roadmap item 20), with the checklist results written into
+   the checklist, the limitations and the changelog.
 
 ## Licence
 

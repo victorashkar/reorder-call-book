@@ -8,6 +8,12 @@ checks that both match the newest heading below.
 
 ## [Unreleased]
 
+- The README shows the CI status badge for `ci.yml` on `main` and has "What I
+  learned" and "Next steps" sections. `cadence.mean_gap_comparison` measures
+  the median gap against the mean gap: on the full data the mean would flag
+  683 accounts instead of 775. A test reproduces the DuckDB failure when
+  `TRY_CAST` is pushed into the CSV reader through a view.
+
 ## [0.2.0] - 2026-12-05
 
 - The package version is 0.2.0. `callbook --version` prints it, and the Notes
