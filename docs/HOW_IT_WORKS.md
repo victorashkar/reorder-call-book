@@ -735,6 +735,23 @@ workbook (its SHA-256 fingerprint is recorded in the JSON), and that the
 download link points at a file that exists. A last test opens the page from
 disk in headless Chrome and reads the tables it drew.
 
+The pictures of the page at the top of the README are taken the same way a
+reader would see it. A script (`scripts/capture_preview.py`) uses Playwright,
+a tool that drives a real Chromium browser without a screen, to open
+`site/index.html` from disk. It saves one screenshot, then clicks the links
+Call List, "Overdue accounts only", Summary, Backtest and Checks, and saves
+one picture per click into a short looping GIF. Nobody edits the pictures.
+
+A picture can go stale: if the workbook is rebuilt, the page changes but an
+old screenshot would still show the old numbers. So the script also writes a
+small record, `docs/preview-capture.json`, with the fingerprint (SHA-256) of
+the page data and of the workbook it photographed, and the text the browser
+showed in each picture. A test compares those fingerprints with the current
+files and fails if they differ. Another test works out from the page data
+what the pictures must say (3,154 accounts, 775 OVERDUE, GBP 480,186.03 at
+risk; after the overdue switch, 50 of 775 rows shown) and checks the record
+says the same.
+
 ## How the formulas are tested without Excel
 
 openpyxl writes formulas but cannot calculate them. The tests open the workbook

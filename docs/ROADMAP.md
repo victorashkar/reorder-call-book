@@ -20,7 +20,7 @@ The rest of `docs/DESIGN.md` is built one pull request at a time, in this order:
 11. Account Lookup with a 12-month history. Done; two real accounts match a DuckDB query month by month.
 12. Data validation and conditional formatting. Done; the rules are read back from the file in tests and survive a LibreOffice save.
 13. Static preview page with a download link. Done; `site/index.html` opens from disk and its values are tested against the recalculated workbook.
-14. Headless-browser screenshot and GIF of the preview page.
+14. Headless-browser screenshot and GIF of the preview page. Done; Playwright captures `site/index.html`, and a test fails when the images are older than the page or the workbook.
 15. Excel package compatibility tests and a manual desktop-Excel checklist.
 16. Benchmark extended to the backtest; README results regenerated from the real data.
 17. Architecture diagram updated for the full system.
