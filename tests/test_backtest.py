@@ -213,6 +213,7 @@ def test_rule_comparison_matches_the_hand_working(raw_con):
     assert c.revenue_non_returning == Decimal("1910.00")
     assert c.cadence == RuleScore(3, 2, Decimal("1650.00"))
     assert c.flat == RuleScore(3, 2, Decimal("350.00"))
+    assert c.shared == RuleScore(1, 1, Decimal("150.00"))  # 2006 is on both lists
     assert c.cadence.precision() == c.flat.precision() == pytest.approx(2 / 3)
     assert c.recall(c.cadence) == c.recall(c.flat) == 0.5
     assert c.revenue_share(c.cadence) == pytest.approx(1650 / 1910)
@@ -222,10 +223,11 @@ def test_rule_comparison_matches_the_hand_working(raw_con):
     (c,) = compare_rules(con, result, flat_days=100)
     assert c.flat == RuleScore(2, 2, Decimal("350.00"))
     assert c.cadence == RuleScore(2, 1, Decimal("1500.00"))
+    assert c.shared == RuleScore(0, 0, 0)
 
     text = format_comparison(compare_rules(con, result))
     row = next(l for l in text.splitlines() if l.startswith("2011-03-31"))
-    assert row.split() == ["2011-03-31", "3", "4", "57.1%", "66.7%", "66.7%", "50.0%", "50.0%",
+    assert row.split() == ["2011-03-31", "3", "1", "4", "57.1%", "66.7%", "66.7%", "50.0%", "50.0%",
                            "86.4%", "18.3%"]
 
 
@@ -261,9 +263,9 @@ def test_no_account_past_the_flat_rule_gives_an_empty_list(synthetic):
 
 
 def test_pooling_adds_counts_and_skips_incomplete_windows():
-    def cut(day, complete, scorable, lost, rev, cad, flat):
+    def cut(day, complete, scorable, lost, rev, cad, flat, shared=(1, 1, Decimal("5"))):
         return CutoffComparison(dt.date(2011, 1, day), complete, scorable, lost, Decimal(rev),
-                                RuleScore(*cad), RuleScore(*flat))
+                                RuleScore(*cad), RuleScore(*flat), RuleScore(*shared))
 
     pooled = pool([
         cut(1, True, 10, 4, "100", (2, 1, Decimal("60")), (2, 2, Decimal("30"))),
@@ -273,6 +275,7 @@ def test_pooling_adds_counts_and_skips_incomplete_windows():
     assert (pooled.scorable, pooled.non_returning, pooled.revenue_non_returning) == (30, 10, 400)
     assert pooled.cadence == RuleScore(7, 4, Decimal("150"))
     assert pooled.flat == RuleScore(7, 3, Decimal("230"))
+    assert pooled.shared == RuleScore(2, 2, Decimal("10"))
     # Pooled precision is 4 / 7, not the mean of 1/2 and 3/5.
     assert pooled.cadence.precision() == pytest.approx(4 / 7)
     assert pooled.recall(pooled.flat) == pytest.approx(3 / 10)

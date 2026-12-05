@@ -208,6 +208,7 @@ class CutoffComparison:
     revenue_non_returning: object  # their trailing 12-month revenue (Decimal)
     cadence: RuleScore             # top N scorable accounts by overdue ratio
     flat: RuleScore                # scorable accounts with days since last >= flat_days
+    shared: RuleScore              # accounts on both lists
 
     def recall(self, rule: RuleScore) -> float | None:
         return rule.hits / self.non_returning if self.non_returning else None
@@ -249,10 +250,12 @@ def compare_rules(
             lost = [row for row in listed if not row[4]]
             return RuleScore(len(listed), len(lost), sum((row[3] for row in lost), start=0))
 
+        flat_ids = {row[0] for row in flat}
         lost = [row for row in rows if not row[4]]
         out.append(CutoffComparison(
             r.cutoff, r.window_complete, len(rows), len(lost),
-            sum((row[3] for row in lost), start=0), rule(cadence), rule(flat)))
+            sum((row[3] for row in lost), start=0), rule(cadence), rule(flat),
+            rule([row for row in cadence if row[0] in flat_ids])))
     return out
 
 
@@ -276,7 +279,7 @@ def pool(comparisons: list[CutoffComparison]) -> CutoffComparison | None:
     return CutoffComparison(
         None, True, total(lambda c: c.scorable), total(lambda c: c.non_returning),
         total(lambda c: c.revenue_non_returning),
-        rule(lambda c: c.cadence), rule(lambda c: c.flat))
+        rule(lambda c: c.cadence), rule(lambda c: c.flat), rule(lambda c: c.shared))
 
 
 def _pct(x: float | None) -> str:
@@ -287,15 +290,15 @@ def format_comparison(comparisons: list[CutoffComparison], flat_days: int = FLAT
     lines = [
         f"cadence rule (top N by overdue ratio) vs flat rule ({flat_days}+ days since last "
         f"order); N = length of the flat list; scorable accounts only",
-        f"{'cutoff':<10}  {'N':>5}  {'no order':>8}  {'base':>6}  "
+        f"{'cutoff':<10}  {'N':>5}  {'on both':>7}  {'no order':>8}  {'base':>6}  "
         f"{'precision':>15}  {'recall':>15}  {'revenue captured':>17}",
-        f"{'':<10}  {'':>5}  {'':>8}  {'rate':>6}  "
+        f"{'':<10}  {'':>5}  {'lists':>7}  {'':>8}  {'rate':>6}  "
         f"{'cadence':>7} {'flat':>7}  {'cadence':>7} {'flat':>7}  {'cadence':>8} {'flat':>8}",
     ]
 
     def row(label, c, note=""):
         base = c.non_returning / c.scorable if c.scorable else None
-        return (f"{label:<10}  {c.flat.listed:>5,}  {c.non_returning:>8,}  {_pct(base):>6}  "
+        return (f"{label:<10}  {c.flat.listed:>5,}  {c.shared.listed:>7,}  {c.non_returning:>8,}  {_pct(base):>6}  "
                 f"{_pct(c.cadence.precision()):>7} {_pct(c.flat.precision()):>7}  "
                 f"{_pct(c.recall(c.cadence)):>7} {_pct(c.recall(c.flat)):>7}  "
                 f"{_pct(c.revenue_share(c.cadence)):>8} {_pct(c.revenue_share(c.flat)):>8}{note}")
