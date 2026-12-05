@@ -44,18 +44,29 @@ BAD_ROWS = [
 ]
 
 
-def test_view_over_the_csv_fails_on_a_bad_quantity(tmp_path):
-    # Over a view, DuckDB moves clean.sql's TRY_CAST(quantity AS BIGINT) into the CSV
-    # reader, which raises on "twelve" instead of returning NULL. This is why
-    # load_raw_csv materialises raw_lines as a table.
+def _duckdb_major():
+    return int(duckdb.__version__.split(".")[0])
+
+
+def test_view_over_the_csv_fails_on_a_bad_quantity_from_duckdb_2(tmp_path):
+    # Over a view, DuckDB 2.x moves clean.sql's TRY_CAST(quantity AS BIGINT) into the
+    # CSV reader, which raises on "twelve" instead of returning NULL. DuckDB 1.x (1.5.6
+    # is the newest release for Python 3.10) leaves the cast in the query, so the view
+    # still gives 1 kept line and 1 unparseable. load_raw_csv materialises raw_lines as
+    # a table so that both give the same answer.
     path = tmp_path / "raw.csv"
     _write(path, BAD_ROWS)
     con = connect()
     cols = ", ".join(f"'{c}': 'VARCHAR'" for c in CSV_HEADER)
     con.execute(f"CREATE VIEW raw_lines AS SELECT * FROM read_csv('{path}', header = true, "
                 f"columns = {{{cols}}})")
-    with pytest.raises(duckdb.ConversionException):
-        run_script(con, "clean.sql")
+    if _duckdb_major() >= 2:
+        with pytest.raises(duckdb.ConversionException, match="CSV Error on Line: 3"):
+            run_script(con, "clean.sql")
+    else:
+        report = clean(con)
+        assert report.raw_rows == 2 and report.kept_rows == 1
+        assert report.excluded["unparseable"] == 1
 
 
 def test_table_load_counts_the_bad_quantity_instead(tmp_path):

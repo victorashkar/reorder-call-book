@@ -846,9 +846,11 @@ and is counted as `unparseable` instead of stopping the build. With
 `raw_lines` as a view over `read_csv`, DuckDB (2.0.1 here) pushes those casts
 into the reader, and the reader raises: two synthetic lines, the second with
 quantity "twelve", end in a `ConversionException` ("Conversion Error: CSV
-Error on Line: 3").
+Error on Line: 3"). DuckDB 1.5.6, the newest release that installs on
+Python 3.10, leaves the casts in the query, so the same view works there; CI
+runs both and the test checks each.
 Loading the file into a table first keeps the casts out of the reader; the
-same two lines then give 1 kept line and 1 `unparseable`. The full data has
+same two lines then give 1 kept line and 1 `unparseable` on either version. The full data has
 0 unparseable lines, so the count is a guard, not a fix for real damage.
 
 **The LibreOffice version decides whether the tests mean anything.** openpyxl
