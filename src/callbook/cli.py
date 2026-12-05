@@ -13,6 +13,7 @@ from pathlib import Path
 from . import __version__
 from .backtest import DEFAULT_WINDOW_DAYS, FIRST_CUTOFF, FLAT_RULE_DAYS, LAST_CUTOFF
 from .cadence import DEFAULT_MIN_GAP, DEFAULT_MIN_ORDERS
+from .gapfloor import FLOORS
 from .sensitivity import THRESHOLDS, WINDOWS
 from .workbook import DEFAULT_THRESHOLD
 
@@ -21,6 +22,7 @@ RAW_CSV = RAW_DIR / "online_retail_ii.csv"
 EXTRACT_CSV = Path("data/extract/online_retail_ii_extract.csv")
 ARTIFACT = Path("artifacts/reorder-call-book.xlsx")
 SENSITIVITY_CSV = Path("artifacts/backtest-sensitivity.csv")
+GAP_FLOOR_CSV = Path("artifacts/backtest-gap-floor.csv")
 
 
 def cmd_fetch(args) -> int:
@@ -136,6 +138,8 @@ def cmd_backtest(args) -> int:
     load_raw_csv(con, source)
     if args.sensitivity:
         return _sensitivity(con, source, cutoffs, args)
+    if args.floors:
+        return _floor_sweep(con, source, cutoffs, args)
     result = run_backtest(con, cutoffs, window_days=args.window, threshold=args.threshold,
                           min_orders=args.min_orders, min_gap=args.min_gap)
     print(f"source {source}")
@@ -176,6 +180,23 @@ def _sensitivity(con, source: Path, cutoffs, args) -> int:
     print(f"source {source}")
     print(format_sensitivity(result))
     print(f"wrote {write_csv(result, Path(args.sensitivity_out))}")
+    con.close()
+    return 0
+
+
+def _floor_sweep(con, source: Path, cutoffs, args) -> int:
+    from .gapfloor import format_sweep, run_floor_sweep, write_csv
+
+    try:
+        sweep = run_floor_sweep(con, cutoffs, floors=tuple(args.floors), window_days=args.window,
+                                threshold=args.threshold, flat_days=args.flat_days,
+                                min_orders=args.min_orders)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    print(f"source {source}")
+    print(format_sweep(sweep))
+    print(f"wrote {write_csv(sweep, Path(args.floor_out))}")
     con.close()
     return 0
 
@@ -258,6 +279,12 @@ def main(argv: list[str] | None = None) -> int:
                    help="window lengths in days for --sensitivity (default 60,90,120)")
     p.add_argument("--sensitivity-out", default=str(SENSITIVITY_CSV),
                    help="CSV for --sensitivity (one row per threshold and window)")
+    p.add_argument("--floors", type=lambda t: _number_list(t, float), nargs="?",
+                   const=list(FLOORS), default=None,
+                   help="score the backtest at each usual gap floor instead and write it to CSV "
+                        "(default list 0,3,7,10,14,21,28); --min-gap is ignored")
+    p.add_argument("--floor-out", default=str(GAP_FLOOR_CSV),
+                   help="CSV for --floors (one row per floor)")
     p.set_defaults(func=cmd_backtest)
 
     p = sub.add_parser("bench", help="time each build stage (median of several runs)")

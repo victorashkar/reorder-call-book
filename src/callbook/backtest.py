@@ -223,6 +223,24 @@ class CutoffComparison:
         return float(rule.revenue_hit / self.revenue_non_returning)
 
 
+def account_rows(con: duckdb.DuckDBPyConnection, cutoff: dt.date, min_gap: float | None = None) -> list:
+    """Scorable accounts at one cutoff of the last run: (customer_id, days_since_last,
+    overdue_ratio, revenue_12m, returned). With `min_gap`, the ratio is
+    days since last / MAX(median gap, min_gap), as cadence.sql computes it."""
+    if min_gap is None:
+        ratio = "overdue_ratio"
+        params = [cutoff]
+    else:
+        if min_gap < 0:
+            raise ValueError("min_gap must be 0 or more days")
+        ratio = ("CASE WHEN greatest(median_gap_days, ?) > 0 "
+                 "THEN days_since_last / greatest(median_gap_days, ?) END")
+        params = [float(min_gap), float(min_gap), cutoff]
+    return con.execute(
+        f"SELECT customer_id, days_since_last, {ratio}, revenue_12m, returned "
+        "FROM backtest_accounts WHERE cutoff = ? AND scorable", params).fetchall()
+
+
 def cadence_order(row) -> tuple:
     """Sort key for the cadence list: highest overdue ratio first; ties go to the
     longer silence, then the larger trailing revenue, then the lower customer ID."""
@@ -234,6 +252,7 @@ def compare_rules(
     con: duckdb.DuckDBPyConnection,
     result: BacktestResult,
     flat_days: int = FLAT_RULE_DAYS,
+    min_gap: float | None = None,
 ) -> list[CutoffComparison]:
     """Score both rules on the backtest_accounts rows left by run_backtest.
 
@@ -241,12 +260,15 @@ def compare_rules(
     flat rule lists every scorable account with at least `flat_days` days since its
     last order; that count is N. The cadence rule lists the N scorable accounts
     with the highest overdue ratio, whatever the threshold.
+
+    With `min_gap`, the ratio is recomputed from the stored median gap and days
+    since the last order with that floor instead of the run's own, so one
+    backtest can be scored at several floors (the floor changes neither the
+    cleaning, the days since the last order nor the outcome).
     """
     out = []
     for r in result.cutoffs:
-        rows = con.execute(
-            "SELECT customer_id, days_since_last, overdue_ratio, revenue_12m, returned "
-            "FROM backtest_accounts WHERE cutoff = ? AND scorable", [r.cutoff]).fetchall()
+        rows = account_rows(con, r.cutoff, min_gap)
         flat = [row for row in rows if row[1] >= flat_days]
         cadence = sorted(rows, key=cadence_order)[:len(flat)]
 
