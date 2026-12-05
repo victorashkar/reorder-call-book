@@ -86,3 +86,11 @@ All notable changes to this project are listed here.
   (also saved as `site/data.json`), a note on the threshold the flags use, and
   a link to download `artifacts/reorder-call-book.xlsx`. It opens from disk
   with no server.
+- The README shows the preview page itself: `docs/preview.png` and a six-frame
+  `docs/preview.gif` clicking through the Call List, the overdue switch, the
+  Summary, the Backtest and the Checks, both captured in headless Chromium by
+  `scripts/capture_preview.py` (Playwright, new `capture` extra). They replace
+  the LibreOffice HTML capture (`docs/call-list.png`,
+  `scripts/capture_screenshot.py`). `docs/preview-capture.json` ties the images
+  to the page data and workbook hashes; a test fails when they are stale, and
+  an optional CI job captures again and compares.

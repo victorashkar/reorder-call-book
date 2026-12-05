@@ -16,6 +16,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+# scripts/capture_preview.py: screenshot and GIF of site/index.html in headless Chromium
+capture = ["playwright>=1.45", "pillow>=10"]
 
 [project.scripts]
 callbook = "callbook.cli:main"

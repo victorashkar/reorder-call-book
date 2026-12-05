@@ -17,10 +17,16 @@ The data is the public UCI Online Retail II dataset (one UK online retailer,
 2009 to 2011, CC BY 4.0). It is not any employer's data or work. Small test
 fixtures built in code are synthetic and say so.
 
-![Call List and Checks sheets of artifacts/reorder-call-book.xlsx, recalculated by LibreOffice](docs/call-list.png)
+![The preview page site/index.html opened from disk in headless Chromium: download button, threshold note and the first rows of the Call List](docs/preview.png)
 
-*The committed workbook, recalculated by LibreOffice, exported to HTML by
-LibreOffice and captured with headless Chrome (`scripts/capture_screenshot.py`).*
+*`site/index.html`, the preview page made from the committed workbook, opened
+from disk in headless Chromium by `scripts/capture_preview.py` (Playwright).*
+
+![The same page clicked through: Call List, overdue accounts only, Summary, Backtest, Checks](docs/preview.gif)
+
+*Six frames, 1.6 s each: the page as opened, the Call List link, the "Overdue
+accounts only" switch (50 of 775 rows shown), then the Summary, Backtest and
+Checks links.*
 
 ## Problem
 
@@ -312,6 +318,21 @@ list rows, 43 Summary rows per block (header, 41 countries, total), 18
 Backtest rows and 15 Checks rows with "All checks: PASS". `callbook preview`
 on the full workbook took 12.4 s on the machine below, most of it the
 LibreOffice recalculation.
+
+The screenshot and GIF at the top of this README are of this page.
+`scripts/capture_preview.py` opens `site/index.html` from disk in headless
+Chromium (Playwright, viewport 1200 x 760), saves `docs/preview.png`, then
+clicks Call List, "Overdue accounts only", Summary, Backtest and Checks and
+saves one frame per step to `docs/preview.gif`. In the same run it writes
+`docs/preview-capture.json`: the SHA-256 of `site/data.json` and of the
+workbook, the image sizes, and the text the browser showed in each frame. A
+test compares those hashes with the current files, so the images fail the
+tests as soon as the page or the workbook is rebuilt without capturing them
+again. Other tests read the PNG and GIF headers (1200 x 760, six frames of
+1.6 s) and check the frame text against `data.json`: "3,154 scored accounts;
+775 OVERDUE; revenue at risk GBP 480,186.03" in every frame, "showing 50 of
+775 rows" after the overdue switch, and "All checks: PASS". The capture took
+5.2 s on the machine below; the PNG is 198 KB and the GIF 636 KB.
 
 `callbook bench --runs 5 --recalc` (Apple M3 Ultra, Python 3.12.14, DuckDB 2.0.1, openpyxl 3.1.5,
 median of 5 runs):
@@ -654,6 +675,10 @@ callbook backtest --sensitivity   # thresholds 1.5-3 x windows 60/90/120 -> arti
 callbook backtest --floors        # usual gap floors 0-28 days -> artifacts/backtest-gap-floor.csv
 callbook bench --recalc   # time each stage
 pytest                    # tests
+
+pip install -e ".[capture]" && python -m playwright install chromium
+python scripts/capture_preview.py          # docs/preview.png, docs/preview.gif, docs/preview-capture.json
+python scripts/capture_preview.py --check  # capture again in a temporary folder and compare
 ```
 
 Options for `build`: `--as-of YYYY-MM-DD`, `--threshold 2.0`, `--min-orders 3`,
@@ -684,7 +709,12 @@ variable) and is skipped without it; GitHub's Ubuntu runners include Chrome. CI 
 extract, writes its preview page with `callbook preview`, renders its Charts,
 Backtest and Sensitivity sheets with `callbook chart-png`, uploads the PNGs as
 a build artifact, and runs the
-sensitivity grid and the gap-floor sweep on the extract.
+sensitivity grid and the gap-floor sweep on the extract. An optional second
+job (`preview-capture`, allowed to fail without failing the run) installs
+Playwright's Chromium, runs `scripts/capture_preview.py --check` against the
+committed record, runs the capture tests including a fresh capture, and
+uploads the new screenshot and GIF. Without Playwright the fresh-capture test
+is skipped; the other capture tests need only the standard library.
 
 ## Limitations
 
