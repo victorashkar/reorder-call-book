@@ -8,6 +8,42 @@ checks that both match the newest heading below.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-05
+
+First stable release. The commands, their options, the workbook's sheets and
+named ranges, and the JSON and CSV files in `artifacts/` keep their meaning
+until a 2.0.0; release notes are in `docs/RELEASE_NOTES_1.0.0.md`.
+
+- The package version is 1.0.0. The committed workbook, its build record,
+  the preview page and its screenshot and GIF were rebuilt by 1.0.0 from the
+  full data (zip SHA-256 `572e3627...7bfb`); their figures are unchanged.
+- Measured with 1.0.0 on the full data, as of 2011-12-09, threshold 2, at
+  least 3 order days, usual gap floor 14 days:
+  - 1,067,371 raw lines, 770,567 kept, every dropped line counted under one
+    reason; GBP 16,338,173.31 net revenue on 25,431 account-month rows.
+  - 3,154 scored accounts, 775 overdue, GBP 480,186.03 of trailing 12-month
+    revenue at risk.
+  - `callbook check`: 14 of 14 checks PASS in LibreOffice 26.8.3.1.
+    `callbook excel-check`: 7 of 7 groups PASS (33 parts, 57 names, 17,466
+    formulas, 1 pivot cache).
+  - Backtest pooled over 15 month-end cutoffs with a full 90-day window,
+    9,116 accounts listed per rule: precision 56.3% for the cadence rule
+    against 62.8% for the flat 90-day rule, recall 42.6% against 47.5%, and
+    42.2% against 38.4% of non-returning revenue captured. The flat rule is
+    more precise; the cadence rule captures more lost revenue.
+  - Sensitivity grid (thresholds 1.5 to 3, windows 60 to 120 days): at all
+    12 settings the same number of longest-silent accounts is more precise
+    and the flagged list captures more revenue. The 14-day floor captures
+    the most revenue of the seven floors tried (42.2% against 41.8% with no
+    floor). Both CSVs are the same byte for byte as with 0.2.0.
+  - `callbook bench --runs 5 --recalc`: the full build takes 23.542 s
+    (median of 5, Apple M3 Ultra), 88.7% of it the backtest and the
+    sensitivity grid; LibreOffice recalculates the book in 2.365 s.
+- README Limitations: the full data is not in the repository, so CI builds
+  and checks the extract only and the two full-data tests skip there; the
+  benchmark is from one machine; the data ends on 2011-12-09.
+- Desktop Excel is still not confirmed by hand: none of the ten steps in
+  `docs/EXCEL_CHECKLIST.md` has been done, including pivot refresh.
 - The README shows the CI status badge for `ci.yml` on `main` and has "What I
   learned" and "Next steps" sections. `cadence.mean_gap_comparison` measures
   the median gap against the mean gap: on the full data the mean would flag
@@ -160,6 +196,7 @@ checks that both match the newest heading below.
 - README, `docs/HOW_IT_WORKS.md` with one real account worked by hand, and
   `docs/ROADMAP.md`.
 
-[Unreleased]: https://github.com/victorashkar/reorder-call-book/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/victorashkar/reorder-call-book/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/victorashkar/reorder-call-book/compare/v0.2.0...v1.0.0
 [0.2.0]: https://github.com/victorashkar/reorder-call-book/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/victorashkar/reorder-call-book/releases/tag/v0.1.0

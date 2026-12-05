@@ -34,14 +34,14 @@ def _releases() -> list[tuple[str, str]]:
 
 def test_pyproject_init_and_newest_changelog_heading_agree():
     newest, _ = _releases()[0]
-    assert _pyproject_version() == callbook.__version__ == newest == "0.2.0"
+    assert _pyproject_version() == callbook.__version__ == newest == "1.0.0"
 
 
 def test_changelog_headings_follow_keep_a_changelog():
     headings = _headings()
     assert headings[0] == ("Unreleased", None)  # always on top, no date
     releases = _releases()
-    assert [name for name, _ in releases] == ["0.2.0", "0.1.0"]
+    assert [name for name, _ in releases] == ["1.0.0", "0.2.0", "0.1.0"]
     for name, date in releases:
         assert SEMVER.match(name), name
         assert date is not None, f"{name} has no release date"
@@ -92,3 +92,9 @@ def test_committed_workbook_was_built_by_this_version():
     assert [c.value for c in next(notes.iter_rows(min_row=3, max_row=3, max_col=2))] == [
         "Version", f"reorder-call-book {_pyproject_version()}. CHANGELOG.md in the repository lists "
                    "what changed in each version."]
+
+
+
+def test_benchmark_record_was_timed_by_this_version():
+    bench = json.loads((REPO / "artifacts" / "bench.json").read_text())
+    assert bench["environment"]["callbook"] == _pyproject_version()

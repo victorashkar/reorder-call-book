@@ -1,6 +1,6 @@
 {
   "workbook": "reorder-call-book.xlsx",
-  "callbook_version": "0.2.0",
+  "callbook_version": "1.0.0",
   "source_csv": "online_retail_ii.csv",
   "source_csv_sha256": "a9dc3bd425363a9873a95e04f781de2402be98f4e280d20e15d651597773ac13",
   "as_of": "2011-12-09",
