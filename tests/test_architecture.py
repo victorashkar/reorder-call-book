@@ -1,5 +1,6 @@
 """The README architecture section and the HOW_IT_WORKS sheet map must match the code."""
 
+import ast
 import re
 from pathlib import Path
 
@@ -52,9 +53,9 @@ def readme_diagram() -> str:
 
 
 def test_package_modules_by_hand():
-    # Counted by hand from `ls src/callbook src/callbook/sql`: 22 .py files and 2 .sql files.
+    # Counted by hand from `ls src/callbook src/callbook/sql`: 27 .py files and 2 .sql files.
     mods = package_modules()
-    assert len(mods) == 24
+    assert len(mods) == 29
     assert {"__init__.py", "pivot.py", "charts.py", "backtest.py", "preview.py",
             "sql/clean.sql", "sql/cadence.sql"} <= mods
 
@@ -155,3 +156,77 @@ def test_sheet_map_by_hand():
     assert m["Checks"] == ["Call List", "Summary", "Pivot", "Backtest", "Data"]
     assert m["Charts"] == ["Summary"]
     assert m["Assumptions"] == [] and m["Data"] == []
+
+
+def test_written_by_names_a_module_that_holds_the_sheet_name():
+    # Each "Written by" cell names modules in backticks; they must exist, and at
+    # least one must hold the sheet's name as a string (create_sheet or a constant).
+    rows = _table_rows(_section(HOW_IT_WORKS.read_text(), "## Sheet-by-sheet map"),
+                       "| Sheet | Written by |")
+    assert len(rows) == 11
+    for sheet, written_by, *_ in rows:
+        mods = re.findall(r"`([a-z_]+\.py)`", written_by)
+        assert mods, sheet
+        assert set(mods) <= package_modules(), (sheet, mods)
+        assert any(f'"{sheet}"' in (PACKAGE / m).read_text() for m in mods), (sheet, mods)
+
+
+# Imports between modules --------------------------------------------------------
+
+def package_imports() -> dict[str, set[str]]:
+    """For each module, the callbook modules it imports, TYPE_CHECKING blocks included."""
+    out = {}
+    for path in PACKAGE.glob("*.py"):
+        deps = set()
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.ImportFrom) and node.level == 1:
+                if node.module:
+                    deps.add(node.module.split(".")[0])
+                else:  # from . import x
+                    deps |= {a.name for a in node.names if (PACKAGE / f"{a.name}.py").exists()}
+        out[path.stem] = deps
+    return out
+
+
+def _cycle(graph: dict[str, set[str]]) -> list[str] | None:
+    done, path = set(), []
+
+    def visit(mod):
+        if mod in path:
+            return path[path.index(mod):] + [mod]
+        if mod in done:
+            return None
+        path.append(mod)
+        for dep in sorted(graph.get(mod, ())):
+            found = visit(dep)
+            if found:
+                return found
+        path.pop()
+        done.add(mod)
+        return None
+
+    for mod in sorted(graph):
+        found = visit(mod)
+        if found:
+            return found
+    return None
+
+
+def test_cycle_finder_by_hand():
+    assert _cycle({"a": {"b"}, "b": {"c"}, "c": set()}) is None
+    assert _cycle({"a": {"b"}, "b": {"c"}, "c": {"a"}}) == ["a", "b", "c", "a"]
+    # The tangle this replaced: charts read SummaryLayout from workbook, which called charts.
+    assert _cycle({"workbook": {"charts"}, "charts": {"workbook"}}) == ["charts", "workbook", "charts"]
+
+
+def test_no_import_cycles_between_modules():
+    assert _cycle(package_imports()) is None
+
+
+def test_sheet_modules_do_not_import_the_book_writer():
+    # workbook.py calls the sheet modules; none of them may reach back into it.
+    imports = package_imports()
+    assert {m for m, deps in imports.items() if "workbook" in deps} == {"pipeline", "bench"}
+    for mod in ("call_list_sheet", "lookup_sheet", "summary_sheet", "checks_sheet", "charts",
+                "backtest_sheet", "sensitivity_sheet", "bookinputs", "sheetstyle"):
+        assert "workbook" not in imports[mod], mod

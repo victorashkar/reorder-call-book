@@ -21,7 +21,8 @@ from pathlib import Path
 
 from openpyxl import load_workbook
 
-from .workbook import CALL_FIRST_ROW, SUMMARY_HEADER_ROW
+from .call_list_sheet import CALL_FIRST_ROW
+from .summary_sheet import SUMMARY_HEADER_ROW
 
 CALL_HEADER_ROW = CALL_FIRST_ROW - 1
 CALL_COLS = 12  # A:L

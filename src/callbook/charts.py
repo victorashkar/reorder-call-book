@@ -11,16 +11,11 @@ the Data rows change, Excel recalculates the Summary and the charts follow.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
+from openpyxl import Workbook
 from openpyxl.chart import BarChart, LineChart, Reference, Series
 
 from .sheetstyle import HEADER_BLUE, title
-
-if TYPE_CHECKING:
-    from openpyxl import Workbook
-
-    from .workbook import SummaryLayout
+from .summary_sheet import SummaryLayout
 
 CHARTS_SHEET = "Charts"
 SUMMARY_SHEET = "Summary"

@@ -119,16 +119,24 @@ flowchart TD
     GF --> GCSV[artifacts/backtest-gap-floor.csv]
 
     subgraph BOOK [artifacts/reorder-call-book.xlsx]
-        WB[workbook.py<br/>Notes, Assumptions, Call List,<br/>Account Lookup, Summary, Data, Checks]
-        OWN[owners.py<br/>synthetic owner per account] --> WB
-        PV[pivot.py<br/>Pivot sheet: cache + table parts]
+        WB[workbook.py<br/>Notes, Assumptions, Data;<br/>puts the sheets in tab order]
+        BI[bookinputs.py<br/>BookInputs: Data rows,<br/>accounts, expected totals] --> WB
+        CLS[call_list_sheet.py<br/>Call List: ratio and flag formulas]
+        LS[lookup_sheet.py<br/>Account Lookup: XLOOKUP + history]
+        SUM[summary_sheet.py<br/>Summary SUMIFS + Pivot sheet]
+        CS[checks_sheet.py<br/>Checks: PASS or FAIL against SQL]
+        CLS --> WB
+        LS --> WB
+        SUM --> WB
+        CS --> WB
+        OWN[owners.py<br/>synthetic owner per account] --> CLS
+        PV[pivot.py<br/>Pivot sheet: cache + table parts] --> SUM
         CH[charts.py<br/>Charts sheet: line + bar<br/>over Summary cells]
         BS[backtest_sheet.py<br/>Backtest sheet + precision chart]
         SS[sensitivity_sheet.py<br/>Sensitivity sheet]
         STY[sheetstyle.py<br/>title, header row, colours,<br/>named-range helper] -.-> WB
     end
     PIPE --> WB
-    PIPE --> PV
     PIPE --> CH
     PIPE --> BS
     PIPE --> SS
@@ -149,7 +157,12 @@ flowchart TD
 | `cadence.py` + `sql/cadence.sql` | per-account rhythm as of a cutoff, no later orders used; the ratio divides by MAX(median gap, floor) |
 | `pipeline.py` | run the steps and gather the workbook inputs |
 | `owners.py` | assign each account a synthetic owner by a hash of its customer ID |
-| `workbook.py` | write sheets (including the SUMIFS Summary by country), formulas, named ranges and check cells |
+| `bookinputs.py` | hold what the workbook writer is given: the Data rows, the scored accounts in call order, the SQL totals to check, the backtest and sensitivity results |
+| `workbook.py` | write the Notes, Assumptions (with its input checks) and Data sheets, call the other sheet modules in tab order, save the file |
+| `call_list_sheet.py` | write the Call List: account facts as values, days since last order, overdue ratio, flag and revenue as formulas, the owner filter |
+| `lookup_sheet.py` | write Account Lookup: XLOOKUP of the typed customer ID on the call list, and its 12-month history as SUMIFS over Data |
+| `summary_sheet.py` | write the SUMIFS Summary by country and month, and the Pivot sheet that holds the native pivot table |
+| `checks_sheet.py` | write the Checks sheet: each workbook total beside the SQL or Python figure, PASS or FAIL |
 | `sheetstyle.py` | hold the look every sheet shares: title, blue header row, yellow input and red flag colours, number formats, and the helper that adds a named range |
 | `pivot.py` | write the pivot cache definition, cache records and pivot table definition over the Data range |
 | `charts.py` | write the Charts sheet: a line chart and a bar chart whose series reference Summary ranges |

@@ -19,7 +19,9 @@ from callbook.pipeline import build, gather_inputs
 from callbook.pivot import pivot_values
 from callbook.recalc import recalculate
 from callbook.sqlrun import connect, load_raw_csv
-from callbook.workbook import DATA_HEADERS, PIVOT_ANCHOR_ROW, write_book
+from callbook.bookinputs import DATA_HEADERS
+from callbook.summary_sheet import PIVOT_ANCHOR_ROW
+from callbook.workbook import write_book
 from conftest import EXTRACT_CSV, line
 
 NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",

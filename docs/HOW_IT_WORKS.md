@@ -190,15 +190,15 @@ order rows).
 |---|---|---|---|
 | Notes | `workbook.py` | package version, source, licence, cleaning counts, caveats | none |
 | Assumptions | `workbook.py` | as-of date, overdue threshold, minimum usual gap, minimum order days | none |
-| Call List | `workbook.py`, owner names from `owners.py` | customer ID, country, order days, last order date, usual gap, synthetic owner | Assumptions, Data |
-| Account Lookup | `workbook.py` | the first customer ID on the call list, in the yellow cell | Assumptions, Call List, Data |
-| Summary | `workbook.py` | country names and month labels | Call List, Data |
-| Pivot | `pivot.py` (sheet created in `workbook.py`) | a copy of the Data rows inside the pivot cache, refreshed when the file opens | Data |
+| Call List | `call_list_sheet.py`, owner names from `owners.py` | customer ID, country, order days, last order date, usual gap, synthetic owner | Assumptions, Data |
+| Account Lookup | `lookup_sheet.py` | the first customer ID on the call list, in the yellow cell | Assumptions, Call List, Data |
+| Summary | `summary_sheet.py` | country names and month labels | Call List, Data |
+| Pivot | `pivot.py` (sheet created in `summary_sheet.py`) | a copy of the Data rows inside the pivot cache, refreshed when the file opens | Data |
 | Charts | `charts.py` | none: both charts point at Summary cells | Summary |
 | Backtest | `backtest_sheet.py` | counts per month-end cutoff from `backtest.py` | none |
 | Sensitivity | `sensitivity_sheet.py` | counts per threshold and window from `sensitivity.py` | none |
 | Data | `workbook.py` | one row per customer, month and country: order days and revenue | none |
-| Checks | `workbook.py` | the totals the SQL pipeline and Python expect | Call List, Summary, Pivot, Backtest, Data |
+| Checks | `checks_sheet.py` | the totals the SQL pipeline and Python expect | Call List, Summary, Pivot, Backtest, Data |
 
 Backtest and Sensitivity read only their own cells: their counts come from
 re-running the pipeline at past cutoffs in Python, not from today's Data
@@ -208,6 +208,11 @@ enters the book. A test (`test_sheet_map_reads_from_matches_the_workbook` in
 `tests/test_architecture.py`) builds the workbook, collects every other sheet
 named in each sheet's formulas, named ranges, drop-down lists, chart series
 and pivot source, and checks the result equals the "Reads from" column.
+Another test checks that a module named in the "Written by" column exists and
+holds the sheet's name. `workbook.py` writes Notes, Assumptions and Data
+itself and calls the other modules in tab order; the colours, header row and
+named-range helper they all use are in `sheetstyle.py`, and the inputs they
+all read (`BookInputs`) are in `bookinputs.py`.
 
 The preview page (`preview.py`) reads four of these sheets after LibreOffice
 has recalculated them: Call List, Summary, Backtest and Checks.

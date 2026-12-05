@@ -7,7 +7,7 @@ from openpyxl import load_workbook
 
 from callbook.owners import OWNER_LABEL, OWNERS, owner_for
 from callbook.pipeline import build
-from callbook.workbook import CALL_FIRST_ROW
+from callbook.call_list_sheet import CALL_FIRST_ROW
 from conftest import EXTRACT_CSV
 
 OWNER_COL = 12  # column L on the Call List

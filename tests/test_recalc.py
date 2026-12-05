@@ -12,7 +12,8 @@ from callbook.clean import clean
 from callbook.pipeline import build, gather_inputs
 from callbook.recalc import recalculate
 from callbook.sqlrun import connect, load_raw_csv
-from callbook.workbook import CALL_FIRST_ROW, HISTORY_HEADER_ROW
+from callbook.call_list_sheet import CALL_FIRST_ROW
+from callbook.lookup_sheet import HISTORY_HEADER_ROW
 from conftest import EXTRACT_CSV, line
 
 pytestmark = pytest.mark.libreoffice
@@ -239,7 +240,7 @@ def test_owner_filter_splits_the_totals(book, soffice):
 def summary_tables(ws):
     """Read both Summary tables: {(country, month): revenue}, row totals, grand total,
     and the call-list table {country: (accounts, overdue, revenue_12m, at_risk)}."""
-    from callbook.workbook import SUMMARY_HEADER_ROW
+    from callbook.summary_sheet import SUMMARY_HEADER_ROW
 
     top = SUMMARY_HEADER_ROW
     months = {}
