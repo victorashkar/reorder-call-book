@@ -86,6 +86,10 @@ in a workbook the team can open, filter and trust.
    static web page, `site/index.html`, for readers without Excel.
 
 `docs/HOW_IT_WORKS.md` explains the rule and works one real account by hand.
+[`docs/WORKED_EXAMPLE.md`](docs/WORKED_EXAMPLE.md) follows 21 synthetic order
+lines for five customers from cleaning to the ranked call list, with every
+step's arithmetic written out so it can be checked with a calendar and a
+calculator; a test checks the page's tables against the code.
 
 ## Architecture
 
