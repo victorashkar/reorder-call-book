@@ -834,6 +834,20 @@ is skipped; the other capture tests need only the standard library.
   the eleven sheets.
 - The pivot's source is the fixed range `Data!A1:E25432`. Rows added below it
   are not picked up by a refresh unless the source range is changed.
+- The full data (about 45 MB zipped) is not in the repository. CI builds,
+  checks and benchmarks a book from the 18,905-line extract only. The
+  committed workbook, the preview page, `artifacts/bench.json`, the two
+  backtest CSVs and every full-data figure in this README were produced on
+  one machine after `callbook fetch`; the two tests that read the full file
+  (cleaning counts and "What I learned") are skipped where it is missing,
+  as in CI. Tests that read the committed files run everywhere.
+- Benchmark times come from one machine (the one named in the table) and
+  vary between runs; they show where the time goes, not what another
+  computer will take.
+- The data ends on 2011-12-09. The call book is a worked example on old
+  public data, not a list anyone should call; the as-of date can only be
+  moved forward to 2012-11-30, and later dates would leave the 12-month
+  window empty.
 
 ## What I learned
 

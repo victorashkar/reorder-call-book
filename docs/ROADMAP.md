@@ -23,7 +23,7 @@ The rest of `docs/DESIGN.md` is built one pull request at a time, in this order:
 14. Headless-browser screenshot and GIF of the preview page. Done; Playwright captures `site/index.html`, and a test fails when the images are older than the page or the workbook.
 15. Excel package compatibility tests and a manual desktop-Excel checklist. Done; `callbook excel-check` passes on the committed workbook, and the ten desktop Excel steps in `docs/EXCEL_CHECKLIST.md` are not yet confirmed by hand.
 16. Benchmark extended to the backtest; README results regenerated from the real data. Done; on the full data the backtest and sensitivity grid are 89.1% of a 23.1 s build, and the pivot 49.0% of the workbook write.
-17. Architecture diagram updated for the full system.
+17. Architecture diagram updated for the full system. Done; a test checks that every module in `src/callbook` is in the README module table and the sheet map against a built workbook.
 18. CHANGELOG.md and a 0.2.0 release. Done; a test keeps the version in `pyproject.toml`, `__init__.py` and the newest CHANGELOG heading the same.
 19. README CI badge, "What I learned" and "Next steps". Done; the badge points at ci.yml on main, and a test checks each figure in "What I learned" on the full data.
 20. v1.0.0 release.
