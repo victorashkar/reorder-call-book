@@ -11,9 +11,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
-from openpyxl.workbook.defined_name import DefinedName
+
+from .sheetstyle import BOLD, MONEY_FMT, PCT_FMT, define_name, header_cell, header_row, title
 
 if TYPE_CHECKING:
     from .sensitivity import SensitivityResult
@@ -22,10 +22,6 @@ SENSITIVITY_SHEET = "Sensitivity"
 HEADER_ROW = 5
 FIRST_ROW = HEADER_ROW + 1
 
-HEADER_FONT = Font(bold=True, color="FFFFFF")
-HEADER_FILL = PatternFill("solid", fgColor="305496")
-MONEY_FMT = "#,##0.00"
-PCT_FMT = "0.0%"
 PP_FMT = '+0.0%;-0.0%;0.0%'
 
 # header, width, named range, number format. Columns A:K are inputs written by Python.
@@ -65,14 +61,7 @@ GRIDS = [
 
 
 def _name(wb, name: str, ref: str) -> None:
-    wb.defined_names[name] = DefinedName(name, attr_text=f"'{SENSITIVITY_SHEET}'!{ref}")
-
-
-def _header_cell(ws, row: int, col: int, value) -> None:
-    cell = ws.cell(row=row, column=col, value=value)
-    cell.font = HEADER_FONT
-    cell.fill = HEADER_FILL
-    cell.alignment = Alignment(wrap_text=True, vertical="center")
+    define_name(wb, name, SENSITIVITY_SHEET, ref)
 
 
 def _sumifs(name: str, t_cell: str, w_cell: str) -> str:
@@ -89,8 +78,7 @@ def grid_formula(numerators: list[str], denominator: str, t_cell: str, w_cell: s
 def add_sensitivity_sheet(wb, result: SensitivityResult) -> int:
     """Write the sheet; return the row of the first grid's header."""
     ws = wb.create_sheet(SENSITIVITY_SHEET)
-    ws["A1"] = "Sensitivity: the backtest at each overdue threshold and window length"
-    ws["A1"].font = Font(bold=True, size=14)
+    title(ws, "Sensitivity: the backtest at each overdue threshold and window length")
     ws["A2"] = ("Flagged list: scorable accounts whose overdue ratio is at or above the threshold. "
                 "Longest-silent list: the same number of scorable accounts, chosen by days since "
                 "the last order alone (the flat rule's idea at an equal list length).")
@@ -104,9 +92,7 @@ def add_sensitivity_sheet(wb, result: SensitivityResult) -> int:
 
     labels = [c[0] for c in INPUT_COLUMNS] + [c[0] for c in RATE_COLUMNS]
     widths = [c[1] for c in INPUT_COLUMNS] + [11] * len(RATE_COLUMNS)
-    for col, (label, width) in enumerate(zip(labels, widths), start=1):
-        _header_cell(ws, HEADER_ROW, col, label)
-        ws.column_dimensions[get_column_letter(col)].width = width
+    header_row(ws, HEADER_ROW, labels, widths)
     ws.row_dimensions[HEADER_ROW].height = 90
 
     for i, c in enumerate(result.cells):
@@ -127,13 +113,13 @@ def add_sensitivity_sheet(wb, result: SensitivityResult) -> int:
     # Grids: threshold down column A, window across from column B.
     top = last + 3
     row = top
-    for title, numerators, denominator, fmt in GRIDS:
-        ws.cell(row=row, column=1, value=title).font = Font(bold=True)
+    for grid_title, numerators, denominator, fmt in GRIDS:
+        ws.cell(row=row, column=1, value=grid_title).font = BOLD
         head = row + 1
-        _header_cell(ws, head, 1, "Threshold \\ window (days)")
+        header_cell(ws, head, 1, "Threshold \\ window (days)")
         ws.row_dimensions[head].height = 45
         for j, w in enumerate(result.windows, start=2):
-            _header_cell(ws, head, j, w)
+            header_cell(ws, head, j, w)
         for i, t in enumerate(result.thresholds, start=1):
             r = head + i
             ws.cell(row=r, column=1, value=t).number_format = "0.0"

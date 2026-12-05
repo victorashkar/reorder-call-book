@@ -11,15 +11,11 @@ the Data rows change, Excel recalculates the Summary and the charts follow.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
+from openpyxl import Workbook
 from openpyxl.chart import BarChart, LineChart, Reference, Series
-from openpyxl.styles import Font
 
-if TYPE_CHECKING:
-    from openpyxl import Workbook
-
-    from .workbook import SummaryLayout
+from .sheetstyle import HEADER_BLUE, title
+from .summary_sheet import SummaryLayout
 
 CHARTS_SHEET = "Charts"
 SUMMARY_SHEET = "Summary"
@@ -27,7 +23,7 @@ LINE_ANCHOR = "A5"
 BAR_ANCHOR = "A28"
 LINE_TITLE = "Revenue by month, all countries (GBP)"
 BAR_TITLE = "Revenue at risk by account's main country (GBP)"
-SERIES_COLOR = "305496"  # the header blue used across the workbook
+SERIES_COLOR = HEADER_BLUE
 
 
 def _single_colour(series: Series) -> None:
@@ -96,8 +92,7 @@ def at_risk_by_country_chart(wb: Workbook, layout: SummaryLayout) -> BarChart:
 
 def add_charts_sheet(wb: Workbook, layout: SummaryLayout) -> None:
     ws = wb.create_sheet(CHARTS_SHEET)
-    ws["A1"] = "Charts: monthly revenue and revenue at risk by country"
-    ws["A1"].font = Font(bold=True, size=14)
+    title(ws, "Charts: monthly revenue and revenue at risk by country")
     ws["A2"] = ("Both charts read the Summary sheet's formula cells. Change the overdue threshold "
                 "on Assumptions and the bar chart changes with it.")
     ws["A3"] = ("The last month runs only to the as-of date, so it is a part month. Revenue is by "

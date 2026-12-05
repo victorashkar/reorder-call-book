@@ -12,10 +12,9 @@ from pathlib import Path
 
 from . import __version__
 from .backtest import DEFAULT_WINDOW_DAYS, FIRST_CUTOFF, FLAT_RULE_DAYS, LAST_CUTOFF
-from .cadence import DEFAULT_MIN_GAP, DEFAULT_MIN_ORDERS
+from .cadence import DEFAULT_MIN_GAP, DEFAULT_MIN_ORDERS, DEFAULT_THRESHOLD
 from .gapfloor import FLOORS
 from .sensitivity import THRESHOLDS, WINDOWS
-from .workbook import DEFAULT_THRESHOLD
 
 RAW_DIR = Path("data/raw")
 RAW_CSV = RAW_DIR / "online_retail_ii.csv"

@@ -8,7 +8,10 @@ from openpyxl import load_workbook
 from callbook.cadence import score
 from callbook.clean import clean
 from callbook.pipeline import build, gather_inputs
-from callbook.workbook import CALL_FIRST_ROW, HISTORY_HEADER_ROW, Account, AccountMonth, BookInputs, write_book
+from callbook.bookinputs import Account, AccountMonth, BookInputs
+from callbook.call_list_sheet import CALL_FIRST_ROW
+from callbook.lookup_sheet import HISTORY_HEADER_ROW
+from callbook.workbook import write_book
 from conftest import EXTRACT_CSV, line
 
 
@@ -136,7 +139,7 @@ def test_data_sheet_has_country_and_a_named_range(built):
 
 
 def test_summary_cells_are_sumifs_over_named_ranges(built):
-    from callbook.workbook import SUMMARY_HEADER_ROW
+    from callbook.summary_sheet import SUMMARY_HEADER_ROW
 
     _, wb = built
     ws = wb["Summary"]
@@ -152,7 +155,7 @@ def test_summary_cells_are_sumifs_over_named_ranges(built):
 
 def test_summary_labels_by_hand():
     """Synthetic rows: countries ordered by revenue, months filled in where none were sold."""
-    from callbook.workbook import summary_countries, summary_months
+    from callbook.summary_sheet import summary_countries, summary_months
 
     months = [
         AccountMonth(1, dt.date(2010, 11, 1), 1, 30.0, "France"),

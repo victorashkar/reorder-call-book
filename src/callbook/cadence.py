@@ -19,6 +19,9 @@ from .sqlrun import run_script
 
 DEFAULT_MIN_ORDERS = 3
 DEFAULT_MIN_GAP = 14
+# An account is OVERDUE when its overdue ratio is at least this; the workbook's
+# Assumptions sheet starts with it and the backtest scores the rule at it.
+DEFAULT_THRESHOLD = 2.0
 
 
 def latest_order_date(con: duckdb.DuckDBPyConnection) -> dt.date:
