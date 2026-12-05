@@ -1,4 +1,4 @@
-"""Command line: callbook fetch | extract | build | check | chart-png | backtest | bench."""
+"""Command line: callbook fetch | extract | build | check | chart-png | preview | backtest | bench."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ EXTRACT_CSV = Path("data/extract/online_retail_ii_extract.csv")
 ARTIFACT = Path("artifacts/reorder-call-book.xlsx")
 SENSITIVITY_CSV = Path("artifacts/backtest-sensitivity.csv")
 GAP_FLOOR_CSV = Path("artifacts/backtest-gap-floor.csv")
+SITE_DIR = Path("site")
 
 
 def cmd_fetch(args) -> int:
@@ -122,6 +123,21 @@ def cmd_chart_png(args) -> int:
 
     out = export_sheet_png(Path(args.workbook), args.sheet, Path(args.out))
     print(f"wrote {out}")
+    return 0
+
+
+def cmd_preview(args) -> int:
+    from .preview import build_preview
+
+    site = Path(args.site)
+    data = build_preview(Path(args.workbook), site,
+                         recalculated=Path(args.recalculated) if args.recalculated else None)
+    call = data["call_list"]
+    print(f"call list     {len(call['rows']):,} rows, {call['overdue']:,} overdue, "
+          f"revenue at risk {call['revenue_at_risk']:,.2f}")
+    print(f"checks        {data['checks']['all']}")
+    print(f"wrote         {site / 'data.json'}")
+    print(f"wrote         {site / 'index.html'}")
     return 0
 
 
@@ -257,6 +273,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--sheet", default="Charts")
     p.add_argument("--out", default="charts.png")
     p.set_defaults(func=cmd_chart_png)
+
+    p = sub.add_parser("preview", help="write a static HTML preview of the recalculated workbook")
+    p.add_argument("workbook", nargs="?", default=str(ARTIFACT))
+    p.add_argument("--site", default=str(SITE_DIR), help="folder for index.html and data.json")
+    p.add_argument("--recalculated",
+                   help="a copy of the workbook LibreOffice has already recalculated (skips recalculation)")
+    p.set_defaults(func=cmd_preview)
 
     p = sub.add_parser("backtest", help="score accounts at past month-ends with no future data")
     p.add_argument("--source", help="raw CSV (default: full data if fetched, else the extract)")
