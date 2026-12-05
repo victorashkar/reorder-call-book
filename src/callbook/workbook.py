@@ -67,6 +67,7 @@ class BookInputs:
     notes: list[tuple[str, str]] = field(default_factory=list)
     threshold: float = DEFAULT_THRESHOLD
     min_orders: int = 3
+    min_gap: float = 0.0  # floor on the usual gap; the pipeline passes cadence.DEFAULT_MIN_GAP
     # One row per backtest cutoff; no Backtest sheet when None.
     backtest: list[BacktestRow] | None = None
     backtest_settings: BacktestSettings | None = None
@@ -96,7 +97,8 @@ def _notes_sheet(wb: Workbook, inputs: BookInputs) -> None:
     ws.column_dimensions["B"].width = 100
     rows = [
         ("What this is", "Accounts judged against their own ordering rhythm: days since last order "
-                         "divided by the account's median gap between order days."),
+                         "divided by the account's median gap between order days, or by the "
+                         "minimum usual gap on Assumptions if that is larger."),
         ("Data", "UCI Online Retail II (Chen, D., 2012), CC BY 4.0, "
                  "https://archive.ics.uci.edu/dataset/502/online+retail+ii"),
         ("Whose data", "Public research data from one UK online retailer, 2009-2011. "
@@ -126,7 +128,10 @@ def _assumptions_sheet(wb: Workbook, inputs: BookInputs) -> None:
         ("As-of date", inputs.as_of, DATE_FMT, "AsOfDate", True,
          "Days since last order are counted to this date."),
         ("Overdue threshold (x usual gap)", inputs.threshold, "0.00", "OverdueThreshold", True,
-         "An account is OVERDUE when days since last order / usual gap >= this."),
+         "An account is OVERDUE when days since last order / MAX(usual gap, minimum usual gap) >= this."),
+        ("Minimum usual gap (days)", inputs.min_gap, "0", "MinGap", True,
+         "Floor on the usual gap, so an account that orders every 2-3 days is not flagged "
+         "after a few quiet days. 0 = no floor. Default chosen from the gap-floor backtest."),
         ("Minimum order days to score", inputs.min_orders, "0", "MinOrders", False,
          "Applied when the book was built: accounts with fewer order days are left off."),
         ("Trailing 12-month window starts", "=EDATE(DATE(YEAR(AsOfDate),MONTH(AsOfDate),1),-11)",
@@ -222,7 +227,7 @@ def _call_list_sheet(wb: Workbook, inputs: BookInputs) -> int:
         ws.cell(row=r, column=5, value=a.last_order).number_format = DATE_FMT
         ws.cell(row=r, column=6, value=a.median_gap_days).number_format = "0.0"
         ws.cell(row=r, column=7, value=f"=AsOfDate-E{r}").number_format = "0"
-        ws.cell(row=r, column=8, value=f'=IF(F{r}>0,G{r}/F{r},"")').number_format = "0.00"
+        ws.cell(row=r, column=8, value=f'=IF(MAX(F{r},MinGap)>0,G{r}/MAX(F{r},MinGap),"")').number_format = "0.00"
         ws.cell(row=r, column=9, value=f'=IF(H{r}>=OverdueThreshold,"OVERDUE","")')
         ws.cell(row=r, column=10, value=(
             f'=SUMIFS(DataRevenue,DataCustomer,B{r},'

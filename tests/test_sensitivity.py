@@ -16,6 +16,9 @@ from callbook.sensitivity import (CSV_COLUMNS, THRESHOLDS, WINDOWS, csv_rows, ru
                                   write_csv)
 from conftest import EXTRACT_CSV, line
 
+# The hand working (here and in docs/HOW_IT_WORKS.md) predates the usual gap floor and
+# uses gaps of 10 days, so these synthetic cases are scored with no floor.
+NO_FLOOR = 0
 CUTOFF = dt.date(2011, 3, 31)
 # Windows after 2011-03-31: 60 days -> 05-30, 90 days -> 06-29, 120 days -> 07-29.
 
@@ -71,12 +74,12 @@ HAND_NON_RETURNING = {60: 5, 90: 4, 120: 3}
 @pytest.fixture
 def synthetic(raw_con):
     con = raw_con([list(r) for r in SYNTHETIC])
-    return con, run_sensitivity(con, [CUTOFF, D(2011, 6, 30)])
+    return con, run_sensitivity(con, [CUTOFF, D(2011, 6, 30)], min_gap=NO_FLOOR)
 
 
 def test_synthetic_ratios_are_the_hand_ones(synthetic):
     con, _ = synthetic
-    run_backtest(con, [CUTOFF])
+    run_backtest(con, [CUTOFF], min_gap=NO_FLOOR)
     got = dict(con.execute("SELECT customer_id, round(overdue_ratio, 4) FROM backtest_accounts "
                            "WHERE scorable").fetchall())
     assert got == {"4001": 3.0, "4002": 2.0, "4003": 1.5, "4004": round(80 / 30, 4),
@@ -145,7 +148,7 @@ def test_list_length_does_not_depend_on_the_window(synthetic):
 def test_flagged_counts_equal_the_backtest_run_at_each_threshold(synthetic):
     con, result = synthetic
     for t in THRESHOLDS:
-        (r,) = run_backtest(con, [CUTOFF], threshold=t).cutoffs
+        (r,) = run_backtest(con, [CUTOFF], threshold=t, min_gap=NO_FLOOR).cutoffs
         assert r.flagged == result.cell(t, 90).flagged.listed, t
 
 

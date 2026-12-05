@@ -10,7 +10,8 @@ For each cutoff:
    account's last order date and usual gap.
 2. Flags. The cadence step scores every account as of the cutoff. An account is
    flagged if it is scorable (at least `min_orders` order days) and its overdue
-   ratio is at or above `threshold`.
+   ratio is at or above `threshold`. The ratio divides by the larger of the
+   median gap and `min_gap` days.
 3. Outcome. An account "returned" if it has an order day in the window from the
    day after the cutoff up to and including cutoff + `window_days`. Outcomes
    come from the data cleaned in full, so an order that was later cancelled in
@@ -30,7 +31,7 @@ from dataclasses import dataclass
 
 import duckdb
 
-from .cadence import DEFAULT_MIN_ORDERS, score
+from .cadence import DEFAULT_MIN_GAP, DEFAULT_MIN_ORDERS, score
 from .clean import clean
 from .workbook import DEFAULT_THRESHOLD
 
@@ -70,6 +71,7 @@ class BacktestResult:
     min_orders: int
     data_end: dt.date
     cutoffs: list[CutoffResult]
+    min_gap: float = DEFAULT_MIN_GAP
 
 
 def _date(d: dt.date) -> str:
@@ -82,6 +84,7 @@ def run_backtest(
     window_days: int = DEFAULT_WINDOW_DAYS,
     threshold: float = DEFAULT_THRESHOLD,
     min_orders: int = DEFAULT_MIN_ORDERS,
+    min_gap: float = DEFAULT_MIN_GAP,
 ) -> BacktestResult:
     """Run the backtest on the raw_lines already loaded into `con`.
 
@@ -117,7 +120,7 @@ def run_backtest(
             report = clean(con)
             if not report.reconciles:
                 raise RuntimeError(f"cleaning as of {cutoff} does not reconcile: {report}")
-            score(con, as_of=cutoff, min_orders=min_orders)
+            score(con, as_of=cutoff, min_orders=min_orders, min_gap=min_gap)
             con.execute(
                 f"""
                 INSERT INTO backtest_accounts
@@ -149,7 +152,7 @@ def run_backtest(
         con.execute("CREATE OR REPLACE TABLE raw_lines AS SELECT * FROM backtest_raw")
         con.execute("DROP TABLE backtest_raw")
     clean(con)
-    return BacktestResult(window_days, threshold, min_orders, data_end, results)
+    return BacktestResult(window_days, threshold, min_orders, data_end, results, min_gap)
 
 
 def account_sets(con: duckdb.DuckDBPyConnection, cutoff: dt.date) -> dict[str, set[str]]:
@@ -171,7 +174,8 @@ def account_sets(con: duckdb.DuckDBPyConnection, cutoff: dt.date) -> dict[str, s
 def format_result(result: BacktestResult) -> str:
     lines = [
         f"window {result.window_days} days, threshold {result.threshold}, "
-        f"min orders {result.min_orders}, data ends {result.data_end}",
+        f"min orders {result.min_orders}, usual gap floor {result.min_gap:g} days, "
+        f"data ends {result.data_end}",
         f"{'cutoff':<10}  {'window end':<10}  {'accounts':>8}  {'scorable':>8}  "
         f"{'flagged':>7}  {'no order':>8}  {'flagged, no order':>17}",
     ]
@@ -219,6 +223,24 @@ class CutoffComparison:
         return float(rule.revenue_hit / self.revenue_non_returning)
 
 
+def account_rows(con: duckdb.DuckDBPyConnection, cutoff: dt.date, min_gap: float | None = None) -> list:
+    """Scorable accounts at one cutoff of the last run: (customer_id, days_since_last,
+    overdue_ratio, revenue_12m, returned). With `min_gap`, the ratio is
+    days since last / MAX(median gap, min_gap), as cadence.sql computes it."""
+    if min_gap is None:
+        ratio = "overdue_ratio"
+        params = [cutoff]
+    else:
+        if min_gap < 0:
+            raise ValueError("min_gap must be 0 or more days")
+        ratio = ("CASE WHEN greatest(median_gap_days, ?) > 0 "
+                 "THEN days_since_last / greatest(median_gap_days, ?) END")
+        params = [float(min_gap), float(min_gap), cutoff]
+    return con.execute(
+        f"SELECT customer_id, days_since_last, {ratio}, revenue_12m, returned "
+        "FROM backtest_accounts WHERE cutoff = ? AND scorable", params).fetchall()
+
+
 def cadence_order(row) -> tuple:
     """Sort key for the cadence list: highest overdue ratio first; ties go to the
     longer silence, then the larger trailing revenue, then the lower customer ID."""
@@ -230,6 +252,7 @@ def compare_rules(
     con: duckdb.DuckDBPyConnection,
     result: BacktestResult,
     flat_days: int = FLAT_RULE_DAYS,
+    min_gap: float | None = None,
 ) -> list[CutoffComparison]:
     """Score both rules on the backtest_accounts rows left by run_backtest.
 
@@ -237,12 +260,15 @@ def compare_rules(
     flat rule lists every scorable account with at least `flat_days` days since its
     last order; that count is N. The cadence rule lists the N scorable accounts
     with the highest overdue ratio, whatever the threshold.
+
+    With `min_gap`, the ratio is recomputed from the stored median gap and days
+    since the last order with that floor instead of the run's own, so one
+    backtest can be scored at several floors (the floor changes neither the
+    cleaning, the days since the last order nor the outcome).
     """
     out = []
     for r in result.cutoffs:
-        rows = con.execute(
-            "SELECT customer_id, days_since_last, overdue_ratio, revenue_12m, returned "
-            "FROM backtest_accounts WHERE cutoff = ? AND scorable", [r.cutoff]).fetchall()
+        rows = account_rows(con, r.cutoff, min_gap)
         flat = [row for row in rows if row[1] >= flat_days]
         cadence = sorted(rows, key=cadence_order)[:len(flat)]
 

@@ -11,7 +11,7 @@ import duckdb
 from .backtest import (DEFAULT_WINDOW_DAYS, FIRST_CUTOFF, FLAT_RULE_DAYS, LAST_CUTOFF,
                        compare_rules, month_ends, pool, run_backtest)
 from .backtest_sheet import BacktestRow, BacktestSettings
-from .cadence import DEFAULT_MIN_ORDERS, score
+from .cadence import DEFAULT_MIN_GAP, DEFAULT_MIN_ORDERS, score
 from .clean import CleanReport, clean
 from .sensitivity import run_sensitivity
 from .sqlrun import connect, load_raw_csv
@@ -32,7 +32,10 @@ def gather_inputs(
     report: CleanReport,
     threshold: float = DEFAULT_THRESHOLD,
     min_orders: int = DEFAULT_MIN_ORDERS,
+    min_gap: float = DEFAULT_MIN_GAP,
 ) -> BookInputs:
+    """Read the scored tables into workbook inputs. `min_gap` must be the floor the
+    cadence tables were scored with: it ranks the call list and goes on Assumptions."""
     months = [
         AccountMonth(int(c), m, int(n), float(rev), country)
         for c, m, n, rev, country in con.execute(
@@ -86,11 +89,15 @@ def gather_inputs(
     excluded = ", ".join(f"{k} {v:,}" for k, v in report.excluded.items() if v)
     notes = [
         ("Source lines", f"{report.raw_rows:,} raw lines; {report.kept_rows:,} kept; excluded: {excluded}."),
+        ("Usual gap floor", f"The overdue ratio divides by the larger of the account's median gap "
+                            f"and {min_gap:g} days (MinGap on Assumptions), so accounts that order "
+                            "every few days are not flagged after a few quiet days."),
         ("Accounts not scored", f"{totals[5]:,} accounts with fewer than {min_orders} order days "
                                 "are not on the call list (too few gaps to judge)."),
     ]
     return BookInputs(as_of=as_of, months=months, accounts=accounts, expected=expected,
-                      notes=notes, threshold=threshold, min_orders=min_orders)
+                      notes=notes, threshold=threshold, min_orders=min_orders,
+                      min_gap=min_gap)
 
 
 def add_backtest(
@@ -110,7 +117,7 @@ def add_backtest(
     if cutoffs is None:
         cutoffs = month_ends(FIRST_CUTOFF, min(LAST_CUTOFF, inputs.as_of))
     result = run_backtest(con, cutoffs, window_days=window_days, threshold=inputs.threshold,
-                          min_orders=inputs.min_orders)
+                          min_orders=inputs.min_orders, min_gap=inputs.min_gap)
     comparisons = compare_rules(con, result, flat_days)
     inputs.backtest = [
         BacktestRow(c.cutoff, r.window_end, c.window_complete, c.scorable, c.non_returning,
@@ -119,7 +126,7 @@ def add_backtest(
         for c, r in zip(comparisons, result.cutoffs)
     ]
     inputs.backtest_settings = BacktestSettings(window_days, inputs.threshold, inputs.min_orders,
-                                                flat_days, result.data_end)
+                                                flat_days, result.data_end, inputs.min_gap)
     pooled = pool(comparisons)
     if pooled is not None:
         inputs.expected.update({
@@ -145,7 +152,8 @@ def add_sensitivity(
     if not cutoffs:
         return
     try:
-        inputs.sensitivity = run_sensitivity(con, cutoffs, min_orders=inputs.min_orders)
+        inputs.sensitivity = run_sensitivity(con, cutoffs, min_orders=inputs.min_orders,
+                                             min_gap=inputs.min_gap)
     except ValueError:
         inputs.sensitivity = None
 
@@ -156,6 +164,7 @@ def build(
     as_of: dt.date | None = None,
     threshold: float = DEFAULT_THRESHOLD,
     min_orders: int = DEFAULT_MIN_ORDERS,
+    min_gap: float = DEFAULT_MIN_GAP,
     backtest: bool = True,
     sensitivity: bool = True,
     window_days: int = DEFAULT_WINDOW_DAYS,
@@ -166,8 +175,8 @@ def build(
     report = clean(con)
     if not report.reconciles:
         raise RuntimeError(f"cleaning does not reconcile: {report}")
-    used_as_of = score(con, as_of=as_of, min_orders=min_orders)
-    inputs = gather_inputs(con, used_as_of, report, threshold, min_orders)
+    used_as_of = score(con, as_of=as_of, min_orders=min_orders, min_gap=min_gap)
+    inputs = gather_inputs(con, used_as_of, report, threshold, min_orders, min_gap)
     if backtest:
         add_backtest(con, inputs, window_days=window_days, flat_days=flat_days)
         if sensitivity:

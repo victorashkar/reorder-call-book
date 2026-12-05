@@ -12,7 +12,8 @@ from pathlib import Path
 
 from . import __version__
 from .backtest import DEFAULT_WINDOW_DAYS, FIRST_CUTOFF, FLAT_RULE_DAYS, LAST_CUTOFF
-from .cadence import DEFAULT_MIN_ORDERS
+from .cadence import DEFAULT_MIN_GAP, DEFAULT_MIN_ORDERS
+from .gapfloor import FLOORS
 from .sensitivity import THRESHOLDS, WINDOWS
 from .workbook import DEFAULT_THRESHOLD
 
@@ -21,6 +22,7 @@ RAW_CSV = RAW_DIR / "online_retail_ii.csv"
 EXTRACT_CSV = Path("data/extract/online_retail_ii_extract.csv")
 ARTIFACT = Path("artifacts/reorder-call-book.xlsx")
 SENSITIVITY_CSV = Path("artifacts/backtest-sensitivity.csv")
+GAP_FLOOR_CSV = Path("artifacts/backtest-gap-floor.csv")
 
 
 def cmd_fetch(args) -> int:
@@ -45,7 +47,7 @@ def cmd_build(args) -> int:
     as_of = dt.date.fromisoformat(args.as_of) if args.as_of else None
     started = time.perf_counter()
     result = build(source, Path(args.out), as_of=as_of, threshold=args.threshold,
-                   min_orders=args.min_orders, backtest=not args.no_backtest,
+                   min_orders=args.min_orders, min_gap=args.min_gap, backtest=not args.no_backtest,
                    sensitivity=not args.no_sensitivity,
                    window_days=args.window, flat_days=args.flat_days)
     seconds = time.perf_counter() - started
@@ -82,6 +84,7 @@ def _write_build_record(result, source: Path) -> None:
         "as_of": result.as_of.isoformat(),
         "threshold": result.inputs.threshold,
         "min_orders": result.inputs.min_orders,
+        "min_gap_days": result.inputs.min_gap,
         "raw_lines": rep.raw_rows,
         "kept_lines": rep.kept_rows,
         "excluded": rep.excluded,
@@ -135,8 +138,10 @@ def cmd_backtest(args) -> int:
     load_raw_csv(con, source)
     if args.sensitivity:
         return _sensitivity(con, source, cutoffs, args)
+    if args.floors:
+        return _floor_sweep(con, source, cutoffs, args)
     result = run_backtest(con, cutoffs, window_days=args.window, threshold=args.threshold,
-                          min_orders=args.min_orders)
+                          min_orders=args.min_orders, min_gap=args.min_gap)
     print(f"source {source}")
     print(format_result(result))
     print()
@@ -167,7 +172,8 @@ def _sensitivity(con, source: Path, cutoffs, args) -> int:
 
     try:
         result = run_sensitivity(con, cutoffs, thresholds=tuple(args.thresholds),
-                                 windows=tuple(args.windows), min_orders=args.min_orders)
+                                 windows=tuple(args.windows), min_orders=args.min_orders,
+                                 min_gap=args.min_gap)
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2
@@ -176,6 +182,30 @@ def _sensitivity(con, source: Path, cutoffs, args) -> int:
     print(f"wrote {write_csv(result, Path(args.sensitivity_out))}")
     con.close()
     return 0
+
+
+def _floor_sweep(con, source: Path, cutoffs, args) -> int:
+    from .gapfloor import format_sweep, run_floor_sweep, write_csv
+
+    try:
+        sweep = run_floor_sweep(con, cutoffs, floors=tuple(args.floors), window_days=args.window,
+                                threshold=args.threshold, flat_days=args.flat_days,
+                                min_orders=args.min_orders)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    print(f"source {source}")
+    print(format_sweep(sweep))
+    print(f"wrote {write_csv(sweep, Path(args.floor_out))}")
+    con.close()
+    return 0
+
+
+def _non_negative(text: str) -> float:
+    value = float(text)
+    if value < 0:
+        raise argparse.ArgumentTypeError("must be 0 or more days")
+    return value
 
 
 def cmd_bench(args) -> int:
@@ -207,6 +237,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--as-of", help="cutoff date YYYY-MM-DD (default: latest order date)")
     p.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD)
     p.add_argument("--min-orders", type=int, default=DEFAULT_MIN_ORDERS)
+    p.add_argument("--min-gap", type=_non_negative, default=DEFAULT_MIN_GAP,
+                   help=f"floor on the usual gap in days (default {DEFAULT_MIN_GAP}; 0 = no floor)")
     p.add_argument("--window", type=int, default=DEFAULT_WINDOW_DAYS,
                    help="backtest window: days after each cutoff in which an order counts as a return")
     p.add_argument("--flat-days", type=int, default=FLAT_RULE_DAYS,
@@ -234,6 +266,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="days after the cutoff in which an order counts as a return")
     p.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD)
     p.add_argument("--min-orders", type=int, default=DEFAULT_MIN_ORDERS)
+    p.add_argument("--min-gap", type=_non_negative, default=DEFAULT_MIN_GAP,
+                   help=f"floor on the usual gap in days (default {DEFAULT_MIN_GAP}; 0 = no floor)")
     p.add_argument("--flat-days", type=int, default=FLAT_RULE_DAYS,
                    help="days since last order for the flat rule the cadence rule is compared with")
     p.add_argument("--accounts-out", help="also write one CSV row per account per cutoff")
@@ -245,6 +279,12 @@ def main(argv: list[str] | None = None) -> int:
                    help="window lengths in days for --sensitivity (default 60,90,120)")
     p.add_argument("--sensitivity-out", default=str(SENSITIVITY_CSV),
                    help="CSV for --sensitivity (one row per threshold and window)")
+    p.add_argument("--floors", type=lambda t: _number_list(t, float), nargs="?",
+                   const=list(FLOORS), default=None,
+                   help="score the backtest at each usual gap floor instead and write it to CSV "
+                        "(default list 0,3,7,10,14,21,28); --min-gap is ignored")
+    p.add_argument("--floor-out", default=str(GAP_FLOOR_CSV),
+                   help="CSV for --floors (one row per floor)")
     p.set_defaults(func=cmd_backtest)
 
     p = sub.add_parser("bench", help="time each build stage (median of several runs)")

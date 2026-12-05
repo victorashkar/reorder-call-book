@@ -15,7 +15,7 @@ from callbook.sqlrun import connect, load_raw_csv
 from callbook.workbook import write_book
 from conftest import EXTRACT_CSV
 from test_charts import _hand_inputs
-from test_sensitivity import CUTOFF, HAND, HAND_NON_RETURNING, SYNTHETIC
+from test_sensitivity import CUTOFF, HAND, HAND_NON_RETURNING, NO_FLOOR, SYNTHETIC
 
 # Rows 6-17 hold the 12 cells, threshold-major: row 6 = (1.5, 60), row 10 = (2.0, 90).
 ROW_2_90 = 6 + 1 * 3 + 1
@@ -26,7 +26,7 @@ GRID_ROWS = (22, 29, 36)
 
 def hand_book(raw_con, tmp_path):
     con = raw_con([list(r) for r in SYNTHETIC])
-    result = run_sensitivity(con, [CUTOFF])
+    result = run_sensitivity(con, [CUTOFF], min_gap=NO_FLOOR)
     inputs = _hand_inputs(raw_con)
     inputs.sensitivity = result
     return write_book(inputs, tmp_path / "hand.xlsx"), result

@@ -85,7 +85,7 @@ def test_sumifs_matches_a_plain_python_sum_over_the_data_sheet(book):
     """Independent of SQL: re-add the Data sheet rows in Python for every account."""
     result, wb, _ = book
     start = dt.date(2011, 1, 1)  # EDATE(2011-12-01, -11)
-    assert wb["Assumptions"]["B6"].value.date() == start
+    assert wb["Assumptions"]["B7"].value.date() == start
     by_cust = {}
     for m in result.inputs.months:
         if start <= m.month_start <= result.as_of:
@@ -300,3 +300,52 @@ def test_summary_by_hand_on_synthetic_orders(raw_con, tmp_path, soffice):
                     "Belgium": (1, 0, 15.0, 0.0)}
     assert call_total == (2, 1, 75.0, 60.0)
     assert wb["Checks"]["E13"].value == "PASS"
+
+
+def test_gap_floor_in_the_recalculated_workbook(raw_con, tmp_path, soffice):
+    """The hand-worked floor case of test_cadence (FLOOR_CASE), as Excel formulas.
+
+    As of 2011-04-01 with the default floor of 14 days the Call List divides by
+    MAX(usual gap, MinGap): 6001 8/14, 6002 55/14, 6003 28/14 (at the floor), 6004
+    30/20 (above it), 6005 15/14. Setting MinGap to 0 on Assumptions divides by the
+    median again and flags 6001 (8/3); setting it to 21 leaves only 6002 flagged.
+    """
+    from callbook.workbook import write_book
+    from test_cadence import AS_OF, FLOOR_CASE, order
+
+    con = raw_con([order(c, d) for c, days in FLOOR_CASE.items() for d in days])
+    report = clean(con)
+    inputs = gather_inputs(con, score(con, as_of=AS_OF), report)
+    assert inputs.min_gap == 14
+    path = write_book(inputs, tmp_path / "floor.xlsx")
+
+    def recalculated(min_gap, name):
+        wb = load_workbook(path)
+        assert wb["Assumptions"]["A5"].value == "Minimum usual gap (days)"
+        if min_gap is not None:
+            wb["Assumptions"]["B5"] = min_gap
+        copy = tmp_path / f"{name}.xlsx"
+        wb.save(copy)
+        values = load_workbook(recalculate(copy, tmp_path / name, soffice), data_only=True)
+        rows = call_rows(values["Call List"])
+        return ({r[1]: (r[5], r[6], round(r[7], 4)) for r in rows},
+                {r[1] for r in rows if r[8] == "OVERDUE"}, values)
+
+    ratios, flagged, values = recalculated(None, "floor14")
+    assert values["Assumptions"]["B5"].value == 14
+    assert ratios == {6001: (3, 8, round(8 / 14, 4)), 6002: (3, 55, round(55 / 14, 4)),
+                      6003: (14, 28, 2.0), 6004: (20, 30, 1.5), 6005: (10, 15, round(15 / 14, 4))}
+    assert flagged == {6002, 6003}
+    assert values["Checks"]["E10"].value == "PASS"  # error values on the call list: 0
+    # The call order comes from SQL with the same floor: overdue first, larger revenue
+    # first (both GBP 30.00, a tie), then the higher ratio; then the rest by ratio.
+    assert [a.customer_id for a in inputs.accounts] == [6002, 6003, 6004, 6005, 6001]
+
+    ratios, flagged, _ = recalculated(0, "floor0")
+    assert ratios[6001] == (3, 8, round(8 / 3, 4))
+    assert ratios[6005] == (10, 15, 1.5)
+    assert flagged == {6001, 6002, 6003}
+
+    ratios, flagged, _ = recalculated(21, "floor21")
+    assert ratios[6004] == (20, 30, round(30 / 21, 4))
+    assert flagged == {6002}

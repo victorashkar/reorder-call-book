@@ -28,6 +28,29 @@ would drag an average up and hide a real slowdown later.
 If the ratio is at or above the threshold on the Assumptions sheet (2.0 to start
 with: twice the usual gap), the customer is flagged OVERDUE.
 
+### A floor under the usual gap
+
+A customer who orders every 3 days has a usual gap of 3. After only 6 quiet
+days the ratio is 6 / 3 = 2.0 and the customer is flagged, although a week
+without an order is normal for almost anyone. So the gap the rule divides by
+has a floor, the **minimum usual gap** on the Assumptions sheet (14 days to
+start with):
+
+    overdue ratio = days since the last order / MAX(usual gap, minimum usual gap)
+
+| Usual gap | Days since last order | Without the floor | With a 14-day floor |
+|---:|---:|---|---|
+| 3 (below the floor) | 8 | 8 / 3 = 2.67, OVERDUE | 8 / 14 = 0.57 |
+| 3 (below the floor) | 55 | 55 / 3 = 18.3, OVERDUE | 55 / 14 = 3.93, OVERDUE |
+| 14 (at the floor) | 28 | 28 / 14 = 2.00, OVERDUE | 28 / 14 = 2.00, OVERDUE |
+| 20 (above the floor) | 30 | 30 / 20 = 1.50 | 30 / 20 = 1.50 |
+
+A fast buyer is still flagged once it has been quiet for 28 days (twice 14);
+an account whose usual gap is 14 days or more is not affected at all. These
+four rows are synthetic accounts in the tests, checked in SQL and in the
+recalculated workbook. Type 0 in the cell to switch the floor off. Why 14 and
+not 7 or 21 is explained in "Choosing the floor" below.
+
 Customers with fewer than 3 order days have at most one gap, which is not a
 habit. They are left off the call list and counted on the Notes sheet instead.
 
@@ -61,7 +84,9 @@ Using every order up to 8 December 2011, the last order date in the extract:
    risk if this customer has stopped ordering.
 
 A test (`test_real_account_16175_matches_the_hand_calculation_in_how_it_works`
-in `tests/test_cadence.py`) checks the code gets exactly these numbers.
+in `tests/test_cadence.py`) checks the code gets exactly these numbers. The
+usual gap of 46 days is above the 14-day floor, so the floor does not change
+this account.
 
 ## What happens to the raw data first
 
@@ -341,6 +366,10 @@ with the real extract by deleting every line after a cutoff.
 
 ### A small case worked by hand
 
+The made-up cases in this section and the next two were worked by hand
+before the floor existed, and several have a usual gap of 10 days. To keep
+the arithmetic as shown, their tests set the floor to 0.
+
 The test file builds made-up customers and checks the sets at 31 March 2011
 (window 1 April to 29 June: 30 + 31 + 29 = 90 days):
 
@@ -415,7 +444,9 @@ Made-up customers as of 31 March 2011 (one of the tests):
 
 Same hit count, very different money: the ratio rule reached the fast buyer
 2003 at 40 days, while the 90-day rule spent a call on 2001, a slow buyer
-right on schedule.
+right on schedule. (With the 14-day floor, 2003's ratio is 40 / 14 = 2.86 and
+2008's is 20 / 14 = 1.43. The ratio list's top 3 is the same, so the table
+does not change, but 2008 is no longer flagged at 2.0.)
 
 ### What the real data says
 
@@ -423,14 +454,17 @@ Over the 15 month-ends whose 90-day window is fully in the data, the lists
 held 9,116 account-months in total:
 
 - The **90-day rule was more precise at every one of the 15 cutoffs**: 62.8% of
-  its calls were to accounts that then placed no order, against 55.6% for the
+  its calls were to accounts that then placed no order, against 56.3% for the
   ratio rule. It also reached more of the lost accounts (recall 47.5% against
-  42.0%).
-- The **ratio rule reached slightly more of the lost revenue**: 41.8% against
-  38.4%, and more at 13 of the 15 cutoffs.
-- The two lists share 6,826 entries. The 2,290 that only the ratio rule
-  lists are mostly frequent buyers who are late by their own standard; 68.9%
+  42.6%).
+- The **ratio rule reached slightly more of the lost revenue**: 42.2% against
+  38.4%, and more at 14 of the 15 cutoffs.
+- The two lists share 6,917 entries. The 2,199 that only the ratio rule
+  lists are mostly frequent buyers who are late by their own standard; 67.1%
   of them ordered again anyway. The ones that did not were larger accounts.
+
+These figures use the 14-day floor. Without it the ratio rule's precision was
+55.6% and its revenue captured 41.8%.
 
 So the honest answer is: the 90-day rule is better at finding who has gone
 quiet for good; the ratio rule finds big accounts sooner but makes more calls
@@ -452,13 +486,13 @@ row from left to right:
    accounts with no order, revenue captured = hits' revenue / revenue of all
    accounts with no order.
 
-Take the first row, 2010-06-30. The 90-day list has N = 77 accounts. 28 of
-the ratio list's 77 placed no order, so its precision is 28 / 77 = 36.4%; 38
+Take the first row, 2010-06-30. The 90-day list has N = 77 accounts. 31 of
+the ratio list's 77 placed no order, so its precision is 31 / 77 = 40.3%; 38
 of the 90-day list's 77 did, 38 / 77 = 49.4%. 243 scorable accounts placed
-no order, so recall is 28 / 243 = 11.5% against 38 / 243 = 15.6%.
+no order, so recall is 31 / 243 = 12.8% against 38 / 243 = 15.6%.
 
 The pooled row adds up the counts of the 15 rows whose window is complete
-before dividing: 5,068 / 9,116 = 55.6% for the ratio rule and
+before dividing: 5,136 / 9,116 = 56.3% for the ratio rule and
 5,726 / 9,116 = 62.8% for the 90-day rule. Adding first and then dividing
 gives a busy month more weight than a quiet one, which is what a team making
 all those calls would feel. The 2011-09-30 row is left out because its
@@ -534,10 +568,10 @@ all four lost accounts hold (83.3%); the longest-silent list holds GBP 240
 
 Across all 12 combinations:
 
-- The longest-silent list was **more precise in every one**, by 4.9 to 7.5
+- The longest-silent list was **more precise in every one**, by 4.0 to 6.8
   percentage points.
 - The flagged list **captured more of the lost revenue in every one**, by
-  2.6 to 8.6 points, and the gap grows as the threshold rises.
+  3.6 to 9.0 points, and the gap is largest at the highest threshold.
 - The window changes the base rate most: 51.4% of accounts placed no order
   in the next 60 days, 41.4% in 90 and 34.4% in 120. So a precision of 55% is
   good with a 120-day window and poor with a 60-day one; always compare it
@@ -549,6 +583,42 @@ find who has gone. The grid sits on the Sensitivity sheet; its three small
 tables under the main one let you read across a row (one threshold, three
 windows) or down a column (one window, four thresholds) and see that the sign
 of each gap never changes.
+
+## Choosing the floor
+
+The floor is a third number someone has to choose, so it was chosen the same
+way: by testing several on the past. The floor changes only the ratio, not
+anyone's days since last order or whether they ordered again, so
+`callbook backtest --floors` runs the 90-day backtest once and scores it with
+floors of 0, 3, 7, 10, 14, 21 and 28 days. The 90-day list does not depend on
+the floor, so N stays 9,116 over the 15 month-ends and the ratio list is
+always compared with the same 90-day list.
+
+| Floor (days) | Precision, ratio list | Revenue captured, ratio list |
+|---:|---:|---:|
+| 0 (no floor) | 55.6% | 41.8% |
+| 7 | 55.7% | 41.9% |
+| 14 | 56.3% | 42.2% |
+| 21 | 57.1% | 41.8% |
+| 28 | 57.7% | 41.7% |
+
+(3 and 10 days are in `artifacts/backtest-gap-floor.csv` too.)
+
+Precision rises with every step up, because a high floor ranks fast buyers
+more and more by days of silence, which is what the 90-day rule does. Revenue
+captured rises up to 14 days and then falls: a floor of 21 or 28 also holds
+back ordinary two- and three-week buyers, some of them large. 14 days gives
+the most revenue captured and some extra precision, and it did the same with
+60-day and 120-day windows. That is why it is the default. The gains are
+small (under one percentage point); the floor removes obvious false alarms,
+it does not change the overall answer.
+
+On the real call list as of 9 December 2011 the floor takes 13 accounts off
+the OVERDUE list and adds none. The largest is customer 14156 from Ireland,
+which was first on the list without the floor: it usually orders every 4
+days, had been quiet for 9 days (ratio 9 / 4 = 2.25), and is now at
+9 / 14 = 0.64. The list falls from 788 accounts and GBP 664,507.49 at risk to
+775 accounts and GBP 480,186.03.
 
 ## How the formulas are tested without Excel
 
@@ -569,3 +639,6 @@ in SQL and in plain Python. XLOOKUP needs LibreOffice 24.8 or newer.
 - The comparison of the two rules has been repeated at thresholds 1.5 to 3.0
   and windows of 60 to 120 days, with the same answer, but on one data set.
   A different business could give a different answer.
+- The 14-day floor suits this retailer's buyers. A business whose customers
+  normally order daily or monthly would need to run the floor test on its
+  own data.
