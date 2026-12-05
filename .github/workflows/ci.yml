@@ -65,14 +65,16 @@ jobs:
           callbook build --source data/extract/online_retail_ii_extract.csv --out /tmp/ci-book.xlsx
           callbook check /tmp/ci-book.xlsx
 
-      - name: Render the Charts sheet to PNG with LibreOffice
-        run: callbook chart-png /tmp/ci-book.xlsx --out chart-png/charts-extract.png
+      - name: Render the Charts and Backtest sheets to PNG with LibreOffice
+        run: |
+          callbook chart-png /tmp/ci-book.xlsx --out chart-png/charts-extract.png
+          callbook chart-png /tmp/ci-book.xlsx --sheet Backtest --out chart-png/backtest-extract.png
 
-      - name: Upload the Charts sheet PNG
+      - name: Upload the sheet PNGs
         uses: actions/upload-artifact@v4
         with:
           name: charts-sheet-png-python-${{ matrix.python-version }}
-          path: chart-png/charts-extract.png
+          path: chart-png/*.png
           if-no-files-found: error
 
       - name: Backtest the committed extract at month-end cutoffs
