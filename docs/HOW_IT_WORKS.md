@@ -25,6 +25,13 @@ The usual gap is the **median** of the gaps between the customer's order days
 average because one long pause, such as a customer who skipped a whole winter,
 would drag an average up and hide a real slowdown later.
 
+Example from the real data: customer 18251's gaps have a median of 24 days, but
+one gap was 358 days, which lifts the average to 90. Eighty-seven days after
+their last order they are 3.6 usual gaps late by the median, and not even one
+(0.97) by the average. Across all 3,154 scored accounts, using the average
+would flag 683 accounts instead of 775. Whether the average would be better at
+spotting customers who really stop buying is not tested.
+
 If the ratio is at or above the threshold on the Assumptions sheet (2.0 to start
 with: twice the usual gap), the customer is flagged OVERDUE.
 
