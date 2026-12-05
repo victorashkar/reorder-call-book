@@ -55,7 +55,8 @@ in a workbook the team can open, filter and trust.
 7. **Backtest** at each month-end from June 2010 to September 2011: clean
    and score again using only lines dated up to the cutoff, flag accounts at or
    above the threshold, and record which accounts placed no order in the
-   following 90 days.
+   following 90 days. Then compare the cadence rule with the flat 90-day rule
+   on lists of the same length.
 8. **Check** by recalculating the workbook in headless LibreOffice and comparing
    its formula results with SQL and plain Python.
 
@@ -96,7 +97,7 @@ flowchart LR
 | `pivot.py` | write the pivot cache definition, cache records and pivot table definition over the Data range |
 | `charts.py` | write the Charts sheet: a line chart and a bar chart whose series reference Summary ranges |
 | `recalc.py` | recalculate a workbook with LibreOffice headless; render one sheet to PNG |
-| `backtest.py` | at each month-end cutoff, clean and score with no later lines; record flags and who ordered in the next window |
+| `backtest.py` | at each month-end cutoff, clean and score with no later lines; record flags and who ordered in the next window; compare the two rules at equal list length |
 | `bench.py` | time each stage |
 | `cli.py` | `callbook fetch / extract / build / check / chart-png / backtest / bench` |
 
@@ -226,7 +227,8 @@ to 1.14 MB.
 ### Backtest at month-end cutoffs
 
 `callbook backtest` (full data, 16 month-end cutoffs, threshold 2.0, at least
-3 order days, 90-day window; 6.3 s wall clock on the machine above). For each
+3 order days, 90-day window; 6.0 s wall clock on the machine above, including the rule
+comparison below). For each
 cutoff the raw lines dated after it are set aside and the cleaning and cadence
 steps run again on the rest. Whether an account ordered in the window comes
 from the data cleaned in full. "No order" counts scorable accounts only.
@@ -263,9 +265,76 @@ changes 6 flags. The tests guard against it: adding orders and cancellations
 after a cutoff, or deleting every line of the extract after one, must leave
 that cutoff's numbers and flags unchanged.
 
-Not measured yet: whether the overdue-ratio rule finds non-returning accounts
-better than the flat 90-day rule at the same list length. That comparison is
-the next piece of work (`docs/ROADMAP.md`).
+### Cadence rule against the flat 90-day rule
+
+The same command then compares the two rules at each cutoff. Both choose from
+the scorable accounts only. The flat rule lists every account with 90 or more
+days since its last order; the length of that list is N. The cadence rule
+lists the N accounts with the highest overdue ratio (ties: longer silence,
+then more trailing revenue, then lower customer ID), whatever the 2.0
+threshold says. Giving both rules the same N matters: a longer list catches
+more lost accounts just by being longer.
+
+- **Precision**: share of the list with no order in the next 90 days.
+- **Recall**: share of all scorable accounts with no order that are on the list.
+- **Revenue captured**: trailing 12-month revenue of the listed accounts with
+  no order, as a share of the trailing revenue of all scorable accounts with
+  no order.
+- **Base rate**: share of all scorable accounts with no order, the precision
+  a list drawn at random would get.
+
+Pooled figures add the counts and revenue of the 15 cutoffs with a full
+window (the last one is left out) before dividing. An account quiet for
+several months is counted at each of those cutoffs.
+
+| Cutoff | N | On both lists | No order | Base rate | Precision, cadence | Precision, flat | Recall, cadence | Recall, flat | Revenue captured, cadence | Revenue captured, flat |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2010-06-30 | 77 | 46 | 243 | 24.3% | 36.4% | 49.4% | 11.5% | 15.6% | 21.3% | 20.7% |
+| 2010-07-31 | 117 | 73 | 248 | 21.9% | 42.7% | 53.0% | 20.2% | 25.0% | 35.8% | 29.2% |
+| 2010-08-31 | 177 | 107 | 261 | 20.6% | 40.1% | 40.7% | 27.2% | 27.6% | 39.0% | 33.4% |
+| 2010-09-30 | 247 | 168 | 372 | 26.0% | 40.5% | 43.7% | 26.9% | 29.0% | 34.7% | 30.7% |
+| 2010-10-31 | 251 | 170 | 557 | 33.7% | 48.2% | 51.8% | 21.7% | 23.3% | 27.7% | 23.8% |
+| 2010-11-30 | 262 | 183 | 878 | 46.4% | 59.9% | 69.1% | 17.9% | 20.6% | 21.2% | 21.6% |
+| 2010-12-31 | 380 | 225 | 953 | 47.6% | 57.9% | 68.2% | 23.1% | 27.2% | 31.8% | 25.6% |
+| 2011-01-31 | 566 | 308 | 986 | 47.6% | 54.6% | 64.7% | 31.3% | 37.1% | 38.9% | 32.4% |
+| 2011-02-28 | 877 | 602 | 976 | 45.4% | 52.6% | 61.1% | 47.2% | 54.9% | 52.0% | 45.1% |
+| 2011-03-31 | 952 | 751 | 1,017 | 45.8% | 56.4% | 63.9% | 52.8% | 59.8% | 53.8% | 48.8% |
+| 2011-04-30 | 977 | 787 | 1,044 | 45.2% | 59.0% | 65.6% | 55.2% | 61.4% | 55.3% | 50.5% |
+| 2011-05-31 | 991 | 808 | 1,162 | 48.3% | 62.0% | 68.9% | 52.8% | 58.8% | 48.1% | 46.2% |
+| 2011-06-30 | 1,026 | 823 | 1,189 | 47.6% | 61.4% | 69.2% | 53.0% | 59.7% | 48.3% | 50.0% |
+| 2011-07-31 | 1,044 | 832 | 1,134 | 43.8% | 57.6% | 64.7% | 53.0% | 59.5% | 47.7% | 46.9% |
+| 2011-08-31 | 1,172 | 943 | 1,046 | 39.3% | 50.6% | 56.1% | 56.7% | 62.8% | 50.9% | 49.7% |
+| 2011-09-30 (window past the data) | 1,160 | 950 | 1,242 | 44.8% | 56.8% | 63.4% | 53.1% | 59.2% | 42.0% | 40.5% |
+| **Pooled, 15 full windows** | **9,116** | **6,826** | **12,066** | **41.2%** | **55.6%** | **62.8%** | **42.0%** | **47.5%** | **41.8%** | **38.4%** |
+
+**The flat 90-day rule wins on finding accounts that do not come back.** Its
+precision is higher at all 15 full-window cutoffs, and pooled it is 62.8%
+against 55.6% (5,726 against 5,068 of 9,116 listed). With equal list lengths
+and the same pool, recall moves with precision: 47.5% against 42.0%. Both
+beat a random list (41.2%).
+
+**The cadence rule captures slightly more revenue.** Its non-returning
+accounts hold more trailing revenue at 13 of the 15 cutoffs; pooled, GBP
+7,460,764.13 against GBP 6,848,830.11, 41.8% against 38.4% of the GBP
+17,848,222.72 held by all non-returning accounts (summed over cutoffs).
+
+The two lists share 6,826 of the 9,116 account-cutoffs. They differ on 2,290
+on each side:
+
+| | Accounts | No order in 90 days | Share | Trailing revenue of those with no order (GBP) |
+|---|---:|---:|---:|---:|
+| Only on the cadence list | 2,290 | 712 | 31.1% | 1,914,225.17 |
+| Only on the flat list | 2,290 | 1,370 | 59.8% | 1,302,291.15 |
+
+The accounts only the cadence rule lists are frequent buyers who are late by
+their own standard but not yet 90 days quiet. Most of them (68.9%) order again
+within 90 days, but those that do not are bigger accounts. So on this data the
+ratio is not a better way to find who is gone; it is a way to reach larger
+accounts earlier at the cost of more calls to accounts that would have ordered
+anyway. Whether those earlier calls change anything cannot be measured from
+order history. (The shared and only-on-one-list counts come from the
+`shared` score that `compare_rules` returns; the command prints the
+"On both lists" column.)
 
 ## How to run
 
@@ -286,8 +355,8 @@ pytest                    # tests
 
 Options for `build`: `--as-of YYYY-MM-DD`, `--threshold 2.0`, `--min-orders 3`.
 Options for `backtest`: `--first` and `--last` (cutoff months), `--window 90`,
-`--threshold`, `--min-orders`, and `--accounts-out FILE.csv` for one row per
-account per cutoff.
+`--threshold`, `--min-orders`, `--flat-days 90` (the flat rule it is compared
+with), and `--accounts-out FILE.csv` for one row per account per cutoff.
 
 The recalculation tests and `callbook check` need LibreOffice 24.8 or newer
 (XLOOKUP support), as `soffice` on the PATH or in the `SOFFICE` environment
@@ -312,8 +381,13 @@ as a build artifact.
   that orders every 3 days is flagged after 6 quiet days.
 - The call order (rank) is fixed when the book is built. Changing the threshold
   in Excel changes the flags and totals, not the row order.
-- The backtest records flags and outcomes, but the rule has not yet been
-  compared with the flat 90-day rule, so there is no claim that it beats it.
+- In the backtest the flat 90-day rule finds non-returning accounts more
+  precisely than the cadence rule at the same list length; the cadence rule
+  only captures more of their revenue. The comparison uses one window (90
+  days) and one data set; sensitivity to the window is not measured yet.
+- The comparison ranks the cadence list by ratio alone. The call book itself
+  ranks flagged accounts by revenue at risk, a different list that the
+  backtest does not score.
 - The backtest's outcome uses the data cleaned in full, so an order later
   cancelled in full does not count as a return.
 - "No order in a window" is not proof that a customer was lost.

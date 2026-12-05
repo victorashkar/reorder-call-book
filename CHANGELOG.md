@@ -36,3 +36,9 @@ All notable changes to this project are listed here.
   placed no order in the following 90 days (`--window`). It prints one row per
   cutoff, marks a window that runs past the data, and can write one CSV row
   per account per cutoff (`--accounts-out`).
+- `callbook backtest` also compares the cadence rule with the flat 90-day rule
+  (`--flat-days`) at equal list length: precision, recall and share of
+  non-returning trailing revenue captured, per cutoff and pooled over the
+  cutoffs with a full window. On the full data the flat rule is more precise
+  (62.8% against 55.6%) and the cadence rule captures slightly more revenue
+  (41.8% against 38.4%).

@@ -304,9 +304,9 @@ that at every month-end from 30 June 2010 to 30 September 2011 (16 cutoffs):
    order in the next 90 days (the day after the cutoff up to cutoff + 90). If
    not, it is **non-returning** for that cutoff.
 
-The backtest only records the two sets. Whether the flagged list catches the
-non-returning accounts better than "no order in 90 days" does is the next
-step (docs/ROADMAP.md).
+Then it asks whether the ratio rule picks out those accounts better than the
+simple rule "no order in 90 days" (see "Ratio rule against the 90-day rule"
+below).
 
 ### Why the data is cleaned again for every cutoff
 
@@ -362,6 +362,80 @@ the data stops on 9 December, so only 70 of its 90 days are seen. Some
 accounts counted as non-returning there may have ordered later in December.
 The backtest marks that cutoff instead of hiding it.
 
+## Ratio rule against the 90-day rule
+
+### Making the comparison fair
+
+A list of 1,000 names will catch more lost customers than a list of 100,
+just by being longer. So both rules get a list of the same length:
+
+1. The **90-day rule** lists every scored account with 90 or more days since
+   its last order. Say that is N accounts.
+2. The **ratio rule** lists the N scored accounts with the highest overdue
+   ratio. (If two have the same ratio, the one quiet for longer goes first.)
+
+Each list is then marked against what happened in the next 90 days:
+
+- **Precision**: of the accounts on the list, how many placed no order. "When
+  we call, how often is the customer really slipping away?"
+- **Recall**: of all accounts that placed no order, how many were on the list.
+  "How many of the lost customers did we reach?"
+- **Revenue captured**: the last-12-months revenue of the listed accounts that
+  placed no order, as a share of the last-12-months revenue of all accounts
+  that placed no order. "How much of the money walking out did we call about?"
+
+### A small case worked by hand
+
+Made-up customers as of 31 March 2011 (one of the tests):
+
+| Customer | Usual gap | Days since last order | Ratio | 12-month revenue | Ordered in next 90 days |
+|---|---:|---:|---:|---:|---|
+| 2001 | 120 | 90 | 0.75 | 30 | yes |
+| 2002 | 150 | 150 | 1.00 | 200 | no |
+| 2003 | 10 | 40 | 4.00 | 1,500 | no |
+| 2004 | 20 | 60 | 3.00 | 30 | yes |
+| 2005 | 30 | 10 | 0.33 | 30 | yes |
+| 2006 | 40 | 110 | 2.75 | 150 | no |
+| 2008 | 10 | 20 | 2.00 | 60 | no |
+
+(2007 has only two order days, so it is not scored and is on neither list.)
+
+- 90-day list: 2001, 2002, 2006, so N = 3.
+- Ratio list, top 3: 2003, 2004, 2006.
+- No order: 2002, 2003, 2006, 2008 (4 accounts, revenue 1,910).
+
+| | Ratio rule | 90-day rule |
+|---|---|---|
+| Listed, no order | 2003, 2006 | 2002, 2006 |
+| Precision | 2 / 3 = 66.7% | 2 / 3 = 66.7% |
+| Recall | 2 / 4 = 50.0% | 2 / 4 = 50.0% |
+| Revenue captured | 1,650 / 1,910 = 86.4% | 350 / 1,910 = 18.3% |
+
+Same hit count, very different money: the ratio rule reached the fast buyer
+2003 at 40 days, while the 90-day rule spent a call on 2001, a slow buyer
+right on schedule.
+
+### What the real data says
+
+Over the 15 month-ends whose 90-day window is fully in the data, the lists
+held 9,116 account-months in total:
+
+- The **90-day rule was more precise at every one of the 15 cutoffs**: 62.8% of
+  its calls were to accounts that then placed no order, against 55.6% for the
+  ratio rule. It also reached more of the lost accounts (recall 47.5% against
+  42.0%).
+- The **ratio rule reached slightly more of the lost revenue**: 41.8% against
+  38.4%, and more at 13 of the 15 cutoffs.
+- The two lists share 6,826 entries. The 2,290 that only the ratio rule
+  lists are mostly frequent buyers who are late by their own standard; 68.9%
+  of them ordered again anyway. The ones that did not were larger accounts.
+
+So the honest answer is: the 90-day rule is better at finding who has gone
+quiet for good; the ratio rule finds big accounts sooner but makes more calls
+to customers who would have ordered anyway. A team with few calls to make and
+a focus on revenue might still prefer the ratio; a team judged on catching
+lost customers should not switch on this evidence.
+
 ## How the formulas are tested without Excel
 
 openpyxl writes formulas but cannot calculate them. The tests open the workbook
@@ -378,6 +452,5 @@ in SQL and in plain Python. XLOOKUP needs LibreOffice 24.8 or newer.
 - Which order a cancellation reverses is a choice (the most recent one), not
   a fact in the data. For a customer who bought the same item several times,
   a different choice could move revenue between months.
-- The backtest records which accounts were flagged and which placed no order
-  in the next 90 days, but whether the ratio rule beats the 90-day rule has
-  not been measured yet; that comparison is the next step (docs/ROADMAP.md).
+- The comparison of the two rules uses one data set and one 90-day window.
+  A different window or business could give a different answer.
