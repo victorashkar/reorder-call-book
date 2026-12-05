@@ -8,7 +8,8 @@ ranges, plus a native pivot table of revenue by country and month and two
 native charts drawn from those formulas, with a Checks sheet that reconciles it
 to the SQL pipeline to the penny. A Backtest sheet shows, at 16 past
 month-ends, how the rule compared with a flat 90-day rule, with a chart of
-each rule's precision.
+each rule's precision, and a Sensitivity sheet repeats the test at four
+thresholds and three window lengths.
 
 The data is the public UCI Online Retail II dataset (one UK online retailer,
 2009 to 2011, CC BY 4.0). It is not any employer's data or work. Small test
@@ -60,7 +61,10 @@ in a workbook the team can open, filter and trust.
    following 90 days. Then compare the cadence rule with the flat 90-day rule
    on lists of the same length. `callbook build` runs this too and writes a
    Backtest sheet: the counts per cutoff as inputs, the rates as formulas, and
-   a native line chart of precision by cutoff.
+   a native line chart of precision by cutoff. `callbook backtest
+   --sensitivity` repeats it at thresholds 1.5, 2, 2.5 and 3 and windows of
+   60, 90 and 120 days, writes the grid to CSV, and `callbook build` puts the
+   same grid on a Sensitivity sheet.
 8. **Check** by recalculating the workbook in headless LibreOffice and comparing
    its formula results with SQL and plain Python.
 
@@ -88,6 +92,10 @@ flowchart LR
     BT --> BTOUT[flags and next-90-day<br/>outcome per account]
     BT -->|callbook build| BS[backtest_sheet.py<br/>rows per cutoff, rate formulas,<br/>precision line chart]
     BS --> WB
+    BT -->|callbook backtest --sensitivity| SENS[sensitivity.py<br/>4 thresholds x 3 windows,<br/>pooled on the same cutoffs]
+    SENS --> SCSV[artifacts/backtest-sensitivity.csv]
+    SENS -->|callbook build| SS[sensitivity_sheet.py<br/>counts, rate formulas,<br/>SUMIFS grids]
+    SS --> WB
 ```
 
 | Module | One job |
@@ -105,6 +113,8 @@ flowchart LR
 | `recalc.py` | recalculate a workbook with LibreOffice headless; render one sheet to PNG |
 | `backtest.py` | at each month-end cutoff, clean and score with no later lines; record flags and who ordered in the next window; compare the two rules at equal list length |
 | `backtest_sheet.py` | write the Backtest sheet: one row per cutoff, a pooled row, and a line chart of precision whose series reference the sheet |
+| `sensitivity.py` | run the backtest once per window, build the flagged list at each threshold, compare it with a same-length list of the longest-silent accounts, write the grid to CSV |
+| `sensitivity_sheet.py` | write the Sensitivity sheet: one row per threshold and window, rates as formulas, three threshold-by-window grids read back with `SUMIFS` |
 | `bench.py` | time each stage |
 | `cli.py` | `callbook fetch / extract / build / check / chart-png / backtest / bench` |
 
@@ -346,8 +356,9 @@ order history. (The shared and only-on-one-list counts come from the
 
 ### Backtest sheet in the workbook
 
-`callbook build` (full data; one run took 7.96 s on the machine above,
-against 2.59 s in the benchmark, which does not run the backtest) writes the same comparison into the workbook so the sales team can see it
+`callbook build` (full data; one run took 30.11 s on the machine above,
+against 2.59 s in the benchmark, which runs neither the backtest nor the
+sensitivity grid) writes the same comparison into the workbook so the sales team can see it
 where they work. The Backtest sheet has one row per cutoff. Python writes
 only the counts (scorable accounts, accounts with no order in the window and
 their trailing revenue, list length N, how many are on both lists, and each
@@ -382,6 +393,86 @@ The flat line sits above the cadence line at every cutoff; both sit above the
 base rate. The last point (2011-09-30) is drawn but its window runs past the
 data, which its row marks "no"; the pooled row leaves it out.
 
+### Sensitivity to the threshold and the window
+
+A result that holds only at one setting is not a finding. `callbook backtest
+--sensitivity` (full data, 20.8 s wall clock on the machine above) runs the
+backtest once for each window length (60, 90 and 120 days) and, from the same
+scores, builds the flagged list at each threshold (1.5, 2.0, 2.5 and 3.0).
+The threshold only decides who is flagged, not the scores or the outcomes, so
+one backtest per window covers every threshold; a test checks that the
+flagged counts equal those of `run_backtest` run at each threshold. The grid
+goes to `artifacts/backtest-sensitivity.csv` (12 rows), and `callbook build`
+writes it to the Sensitivity sheet.
+
+Two choices keep the 12 cells comparable:
+
+- **The same cutoffs in every cell.** The counts are pooled over the 14
+  month-ends from 2010-06-30 to 2011-07-31, the ones whose 120-day window ends
+  before the data does (2011-12-09). That is one cutoff fewer than the 15 on
+  the Backtest sheet, so the 2.0 / 90-day row does not repeat the figures
+  above.
+- **The same list length.** A lower threshold gives a longer list, and a
+  longer list catches more lost accounts just by being longer. So each flagged
+  list is compared with a list of the same length chosen by days since the
+  last order alone (the longest-silent accounts), which is the flat rule's
+  idea at a matching length. At threshold 2.0 that length is set by the
+  threshold, not by the 90-day rule as on the Backtest sheet.
+
+Flagged and no-order counts are account-cutoffs summed over the 14 cutoffs
+(26,624 scorable account-cutoffs in all); hit counts in brackets.
+
+| Threshold | Window (days) | Flagged (per cutoff) | Base rate | Precision, flagged | Precision, longest-silent | Recall, flagged | Revenue captured, flagged | Revenue captured, longest-silent |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1.5 | 60 | 9,233 (659.5) | 51.4% | 62.2% (5,742) | 69.7% (6,434) | 42.0% | 41.2% | 38.0% |
+| 1.5 | 90 | 9,233 (659.5) | 41.4% | 53.6% (4,946) | 60.6% (5,598) | 44.9% | 46.0% | 43.4% |
+| 1.5 | 120 | 9,233 (659.5) | 34.4% | 47.0% (4,344) | 53.5% (4,937) | 47.4% | 50.3% | 47.6% |
+| 2.0 | 60 | 7,061 (504.4) | 51.4% | 65.8% (4,646) | 72.7% (5,133) | 34.0% | 34.0% | 28.5% |
+| 2.0 | 90 | 7,061 (504.4) | 41.4% | 57.6% (4,064) | 64.5% (4,552) | 36.9% | 38.9% | 33.4% |
+| 2.0 | 120 | 7,061 (504.4) | 34.4% | 51.4% (3,628) | 57.3% (4,047) | 39.6% | 43.4% | 37.0% |
+| 2.5 | 60 | 5,565 (397.5) | 51.4% | 69.0% (3,842) | 75.0% (4,175) | 28.1% | 28.2% | 22.2% |
+| 2.5 | 90 | 5,565 (397.5) | 41.4% | 61.3% (3,409) | 67.2% (3,741) | 30.9% | 33.3% | 26.3% |
+| 2.5 | 120 | 5,565 (397.5) | 34.4% | 54.9% (3,056) | 60.3% (3,355) | 33.4% | 37.5% | 29.4% |
+| 3.0 | 60 | 4,524 (323.1) | 51.4% | 71.7% (3,243) | 77.4% (3,502) | 23.7% | 24.2% | 18.1% |
+| 3.0 | 90 | 4,524 (323.1) | 41.4% | 64.1% (2,902) | 69.8% (3,160) | 26.3% | 28.8% | 21.6% |
+| 3.0 | 120 | 4,524 (323.1) | 34.4% | 58.1% (2,627) | 63.0% (2,848) | 28.7% | 32.9% | 24.3% |
+
+**The backtest's finding holds in all 12 cells.** The longest-silent list
+is more precise than the flagged list of the same length in every cell, by
+4.9 percentage points (threshold 3.0, 120 days) to 7.5 points (1.5, 60
+days). The flagged list captures more of the non-returning accounts' trailing
+revenue in every cell, by 2.6 points (1.5, 90 days) to 8.6 points (3.0, 120
+days). No setting in this grid makes the ratio rule the better way to find
+who does not come back; its advantage is revenue, and it is largest at the
+higher thresholds.
+
+**The list gets shorter as the threshold rises**, at every window: from
+659.5 accounts per cutoff at 1.5 to 323.1 at 3.0. Precision rises and recall
+falls with it, as for any shorter list of more overdue accounts. The tests
+check this on a synthetic case worked by hand and on the real extract.
+
+**The window moves the base rate most.** 51.4% of scorable account-cutoffs
+placed no order in the next 60 days, 41.4% in 90 and 34.4% in 120, and every
+precision figure falls with it. A precision is only meaningful next to the
+base rate of the same window: the flagged list's precision divided by the
+base rate runs from 1.21 (1.5, 60 days) to 1.69 (3.0, 120 days).
+
+The Sensitivity sheet has one row per threshold and window. Python writes
+only the pooled counts; the rates are formulas such as
+`=IF(G10>0,H10/G10,"")`. Under the table, three small grids (threshold
+down, window across) read the table back with two-condition `SUMIFS`, for
+example
+`=IF(SUMIFS(SensFlagged,SensThreshold,$A23,SensWindow,C$21)>0,(SUMIFS(SensFlaggedHits,SensThreshold,$A23,SensWindow,C$21))/SUMIFS(SensFlagged,SensThreshold,$A23,SensWindow,C$21),"")`:
+precision of the flagged list, its gap to the longest-silent list, and the
+gap in revenue captured. A test recalculates the sheet in LibreOffice and
+compares every rate and grid cell with the Python grid; another checks the
+committed workbook's counts against the committed CSV.
+
+![Sensitivity sheet of artifacts/reorder-call-book.xlsx, rendered by LibreOffice](docs/sensitivity.png)
+
+*`callbook chart-png --sheet Sensitivity --out docs/sensitivity.png`, from the
+committed workbook.*
+
 ## How to run
 
 Python 3.10 or newer.
@@ -395,24 +486,29 @@ callbook build            # full data -> artifacts/reorder-call-book.xlsx
 callbook check            # recalculate in LibreOffice and print the Checks sheet
 callbook chart-png --out charts.png   # render the Charts sheet to PNG with LibreOffice
 callbook backtest         # month-end cutoffs 2010-06-30 .. 2011-09-30, 90-day window
+callbook backtest --sensitivity   # thresholds 1.5-3 x windows 60/90/120 -> artifacts/backtest-sensitivity.csv
 callbook bench --recalc   # time each stage
 pytest                    # tests
 ```
 
 Options for `build`: `--as-of YYYY-MM-DD`, `--threshold 2.0`, `--min-orders 3`,
 `--window 90` and `--flat-days 90` (for the Backtest sheet), `--no-backtest`
-(leave the Backtest sheet out). With `--as-of`, the Backtest sheet's cutoffs
+(leave the Backtest and Sensitivity sheets out), `--no-sensitivity` (leave
+only the Sensitivity sheet out). With `--as-of`, the Backtest sheet's cutoffs
 stop at the last month-end on or before that date.
 Options for `backtest`: `--first` and `--last` (cutoff months), `--window 90`,
 `--threshold`, `--min-orders`, `--flat-days 90` (the flat rule it is compared
 with), and `--accounts-out FILE.csv` for one row per account per cutoff.
+With `--sensitivity`: `--thresholds 1.5,2,2.5,3`, `--windows 60,90,120` and
+`--sensitivity-out FILE.csv` (default `artifacts/backtest-sensitivity.csv`).
 
 The recalculation tests and `callbook check` need LibreOffice 24.8 or newer
 (XLOOKUP support), as `soffice` on the PATH or in the `SOFFICE` environment
 variable. Without it those tests are skipped locally; CI installs a pinned
 LibreOffice and requires them. CI also builds a book from the committed
-extract, renders its Charts and Backtest sheets with `callbook chart-png` and
-uploads the PNGs as a build artifact.
+extract, renders its Charts, Backtest and Sensitivity sheets with
+`callbook chart-png`, uploads the PNGs as a build artifact, and runs the
+sensitivity grid on the extract.
 
 ## Limitations
 
@@ -432,8 +528,13 @@ uploads the PNGs as a build artifact.
   in Excel changes the flags and totals, not the row order.
 - In the backtest the flat 90-day rule finds non-returning accounts more
   precisely than the cadence rule at the same list length; the cadence rule
-  only captures more of their revenue. The comparison uses one window (90
-  days) and one data set; sensitivity to the window is not measured yet.
+  only captures more of their revenue. The sensitivity grid finds the same at
+  thresholds 1.5 to 3.0 and windows of 60 to 120 days, but on one data set
+  and 14 cutoffs.
+- The sensitivity grid compares the flagged list with the longest-silent list
+  of the same length, not with the fixed 90-day rule, and pools over 14
+  cutoffs where the Backtest sheet uses 15. Thresholds and windows outside
+  the grid are not tested.
 - The comparison ranks the cadence list by ratio alone. The call book itself
   ranks flagged accounts by revenue at risk, a different list that the
   backtest does not score.

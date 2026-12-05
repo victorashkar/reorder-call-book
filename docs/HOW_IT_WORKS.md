@@ -128,6 +128,7 @@ same-day reorder cannot create a gap of 0 days.
 | Pivot | The same revenue by country and month, as a native pivot table | Pivot cache over the whole Data range, refreshed when the file opens; country in Rows, month in Columns, Sum of Revenue in Values |
 | Charts | Revenue by month (line) and revenue at risk by country (bar) | Native Excel charts whose series point at Summary formula cells |
 | Backtest | One row per past month-end: how the ratio rule and the 90-day rule did, and a chart of their precision | Counts written by Python; precision, recall and revenue captured as formulas; pooled row with `SUMIFS`; native line chart over the sheet's cells |
+| Sensitivity | The backtest at four thresholds and three window lengths, one row each, and three small grids (threshold down, window across) | Counts written by Python; rates as formulas; grids read the table with two-condition `SUMIFS` over named ranges |
 | Data | One row per customer per month per country: order days and revenue | Named ranges `DataCustomer`, `DataMonth`, `DataOrderDays`, `DataRevenue`, `DataCountry` |
 | Checks | Workbook totals compared with the SQL pipeline, and the pooled backtest rates compared with Python | `PASS` only if they agree to the penny (rates: to 6 decimals); the pivot total is read with `GETPIVOTDATA`; the backtest rates are recomputed with `SUMPRODUCT` |
 
@@ -468,6 +469,87 @@ The chart under the table draws the two precision columns and the base rate
 works the pooled rates out again with a different formula (`SUMPRODUCT`) and
 compares them with the numbers Python computed; all six agree.
 
+## Does the answer depend on the settings? (the Sensitivity sheet)
+
+Two numbers in the backtest were chosen, not found: the threshold (2.0, "call
+when an account is twice its usual gap late") and the window (90 days, "it
+counts as lost if it does not order within 90 days"). If the conclusion
+flipped at 2.5 or at 60 days, it would be a fact about those two numbers,
+not about the rule. So `callbook backtest --sensitivity` runs the test again
+at every combination of four thresholds (1.5, 2.0, 2.5, 3.0) and three
+windows (60, 90, 120 days): 12 runs.
+
+### Keeping the 12 runs fair
+
+- **Same month-ends in every run.** A 120-day window needs 120 days of data
+  after the cutoff. The data stops on 9 December 2011, so the last month-end
+  that works is 31 July 2011. Every run uses the same 14 month-ends (30 June
+  2010 to 31 July 2011), even the 60-day runs that could have used more.
+  Otherwise a difference between windows could just be a difference between
+  months.
+- **Same list length.** A threshold of 1.5 flags more accounts than 3.0, and
+  a longer list catches more lost customers just by being longer. So each
+  flagged list is compared with a list of the same length made the flat-rule
+  way: the accounts with the most days since their last order.
+
+The threshold only decides who gets flagged. It does not change anyone's
+usual gap, days since last order or whether they ordered again. So the
+package runs the backtest once per window and reads off all four thresholds
+from the same scores.
+
+### A small case worked by hand
+
+Seven made-up customers as of 31 March 2011 (one of the tests). The windows
+end on 30 May (60 days), 29 June (90) and 29 July (120).
+
+| Customer | Usual gap | Days since last order | Ratio | Next order | No order in 60 / 90 / 120 days |
+|---|---:|---:|---:|---|---|
+| 4001 | 10 | 30 | 3.00 | none | yes / yes / yes |
+| 4002 | 20 | 40 | 2.00 | 15 May | no / no / no |
+| 4003 | 40 | 60 | 1.50 | 15 June | yes / no / no |
+| 4004 | 30 | 80 | 2.67 | 20 July | yes / yes / no |
+| 4005 | 60 | 90 | 1.50 | none | yes / yes / yes |
+| 4006 | 100 | 120 | 1.20 | none | yes / yes / yes |
+| 4007 | 5 | 5 | 1.00 | 2 April | no / no / no |
+
+Flagged at each threshold, and the longest-silent list of the same length
+(4006 has been quiet longest, then 4005, 4004, 4003, 4002):
+
+| Threshold | Flagged | Length | Longest-silent list | Flagged with no order, 60 / 90 / 120 | Longest-silent with no order, 60 / 90 / 120 |
+|---:|---|---:|---|---|---|
+| 1.5 | 4001, 4002, 4003, 4004, 4005 | 5 | 4006, 4005, 4004, 4003, 4002 | 4 / 3 / 2 | 4 / 3 / 2 |
+| 2.0 | 4001, 4002, 4004 | 3 | 4006, 4005, 4004 | 2 / 2 / 1 | 3 / 3 / 2 |
+| 2.5 | 4001, 4004 | 2 | 4006, 4005 | 2 / 2 / 1 | 2 / 2 / 2 |
+| 3.0 | 4001 | 1 | 4006 | 1 / 1 / 1 | 1 / 1 / 1 |
+
+The list gets shorter as the threshold rises (5, 3, 2, 1) and its length does
+not depend on the window; the tests check both. At threshold 2.0 and 90 days,
+precision is 2 / 3 = 66.7% for the flagged list against 3 / 3 = 100% for the
+longest-silent one. But the flagged list's lost accounts (4001 with GBP 300
+and 4004 with GBP 150 in the last 12 months) hold GBP 450 of the GBP 540 that
+all four lost accounts hold (83.3%); the longest-silent list holds GBP 240
+(44.4%). The real data shows the same pattern, less sharply.
+
+### What the real data says
+
+Across all 12 combinations:
+
+- The longest-silent list was **more precise in every one**, by 4.9 to 7.5
+  percentage points.
+- The flagged list **captured more of the lost revenue in every one**, by
+  2.6 to 8.6 points, and the gap grows as the threshold rises.
+- The window changes the base rate most: 51.4% of accounts placed no order
+  in the next 60 days, 41.4% in 90 and 34.4% in 120. So a precision of 55% is
+  good with a 120-day window and poor with a 60-day one; always compare it
+  with the base rate of the same window.
+
+The answer from the 90-day backtest is not an accident of 2.0 and 90 days:
+the ratio rule is a way to reach larger accounts earlier, not a better way to
+find who has gone. The grid sits on the Sensitivity sheet; its three small
+tables under the main one let you read across a row (one threshold, three
+windows) or down a column (one window, four thresholds) and see that the sign
+of each gap never changes.
+
 ## How the formulas are tested without Excel
 
 openpyxl writes formulas but cannot calculate them. The tests open the workbook
@@ -484,5 +566,6 @@ in SQL and in plain Python. XLOOKUP needs LibreOffice 24.8 or newer.
 - Which order a cancellation reverses is a choice (the most recent one), not
   a fact in the data. For a customer who bought the same item several times,
   a different choice could move revenue between months.
-- The comparison of the two rules uses one data set and one 90-day window.
-  A different window or business could give a different answer.
+- The comparison of the two rules has been repeated at thresholds 1.5 to 3.0
+  and windows of 60 to 120 days, with the same answer, but on one data set.
+  A different business could give a different answer.
