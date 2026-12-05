@@ -16,6 +16,9 @@ from callbook.cadence import score
 from callbook.clean import clean
 from conftest import line
 
+# The hand working (here and in docs/HOW_IT_WORKS.md) predates the usual gap floor and
+# uses gaps of 10 days, so these synthetic cases are scored with no floor.
+NO_FLOOR = 0
 CUTOFF = dt.date(2011, 3, 31)  # window: 2011-04-01 .. 2011-06-29 (30 + 31 + 29 = 90 days)
 
 
@@ -62,7 +65,7 @@ SYNTHETIC = [
 @pytest.fixture
 def synthetic(raw_con):
     con = raw_con([list(r) for r in SYNTHETIC])
-    result = run_backtest(con, [CUTOFF])
+    result = run_backtest(con, [CUTOFF], min_gap=NO_FLOOR)
     return con, result
 
 
@@ -94,7 +97,7 @@ def test_synthetic_ratios_match_the_hand_working(synthetic):
 def test_adding_orders_after_the_cutoff_does_not_change_its_flags(raw_con):
     def scores(rows):
         con = raw_con([list(r) for r in rows])
-        run_backtest(con, [CUTOFF])
+        run_backtest(con, [CUTOFF], min_gap=NO_FLOOR)
         return con.execute(
             "SELECT customer_id, orders, last_order, median_gap_days, days_since_last, "
             "overdue_ratio, revenue_12m, scorable, flagged FROM backtest_accounts "
@@ -118,7 +121,7 @@ def test_the_later_cancellation_would_leak_if_cleaned_once(raw_con):
     removes its 03-25 order: last order 01-21, 69 days, ratio 6.9, flagged."""
     con = raw_con([list(r) for r in SYNTHETIC])
     clean(con)  # all the data, including the April cancellation
-    score(con, as_of=CUTOFF)
+    score(con, as_of=CUTOFF, min_gap=NO_FLOOR)
     leaked = con.execute(
         "SELECT last_order, days_since_last, overdue_ratio FROM account_cadence "
         "WHERE customer_id = '1007'").fetchone()
@@ -206,7 +209,7 @@ def test_rule_comparison_matches_the_hand_working(raw_con):
     Cadence hits 2003, 2006: precision 2/3, recall 2/4, revenue 1,650 / 1,910.
     Flat hits 2002, 2006: precision 2/3, recall 2/4, revenue 350 / 1,910."""
     con = raw_con([list(r) for r in COMPARE])
-    result = run_backtest(con, [CUTOFF])
+    result = run_backtest(con, [CUTOFF], min_gap=NO_FLOOR)
     (c,) = compare_rules(con, result)
 
     assert (c.cutoff, c.window_complete, c.scorable, c.non_returning) == (CUTOFF, True, 7, 4)
@@ -242,7 +245,7 @@ def test_cadence_list_breaks_ties_by_days_then_revenue_then_id(raw_con):
         order("3003", "2011-01-30", 9.0),
     ]
     con = raw_con([list(r) for r in rows])
-    result = run_backtest(con, [CUTOFF])
+    result = run_backtest(con, [CUTOFF], min_gap=NO_FLOOR)
     got = con.execute("SELECT customer_id, days_since_last, overdue_ratio FROM backtest_accounts "
                       "ORDER BY customer_id").fetchall()
     assert got == [("3001", 90, 2.0), ("3002", 60, 2.0), ("3003", 60, 2.0)]

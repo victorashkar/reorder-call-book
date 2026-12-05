@@ -98,7 +98,8 @@ def add_sensitivity_sheet(wb, result: SensitivityResult) -> int:
                 f"{result.cutoffs[0].isoformat()} to {result.cutoffs[-1].isoformat()}, the ones whose "
                 f"longest window ({result.windows[-1]} days) ends before the data does "
                 f"({result.data_end.isoformat()}), so every row uses the same cutoffs. At least "
-                f"{result.min_orders} order days to be scorable. No order in a window is not proof "
+                f"{result.min_orders} order days to be scorable; usual gap floor {result.min_gap:g} days. "
+                "No order in a window is not proof "
                 "that a customer was lost.")
 
     labels = [c[0] for c in INPUT_COLUMNS] + [c[0] for c in RATE_COLUMNS]

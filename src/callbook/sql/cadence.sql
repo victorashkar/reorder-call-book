@@ -1,5 +1,6 @@
 -- Per-account ordering rhythm as of a cutoff date, using only orders on or
--- before that date. Placeholders: {as_of} (a DATE literal), {min_orders}.
+-- before that date. Placeholders: {as_of} (a DATE literal), {min_orders},
+-- {min_gap} (the floor on the usual gap, in days; 0 means no floor).
 -- Input: clean_lines (from clean.sql).
 
 -- One row per account per order day. Two invoices on the same day are one
@@ -78,9 +79,15 @@ SELECT
     t.first_order,
     t.last_order,
     g.median_gap_days,
+    -- The gap the ratio divides by: the median, but never less than the floor, so
+    -- an account that orders every 2 or 3 days is not overdue after 5 quiet days.
+    -- (greatest() skips NULLs, so an account with no gap is kept NULL explicitly.)
+    CASE WHEN g.median_gap_days IS NOT NULL
+         THEN greatest(g.median_gap_days, {min_gap})
+    END                                                             AS gap_used_days,
     date_diff('day', t.last_order, {as_of})                         AS days_since_last,
-    CASE WHEN g.median_gap_days > 0
-         THEN date_diff('day', t.last_order, {as_of}) / g.median_gap_days
+    CASE WHEN greatest(g.median_gap_days, {min_gap}) > 0 AND g.median_gap_days IS NOT NULL
+         THEN date_diff('day', t.last_order, {as_of}) / greatest(g.median_gap_days, {min_gap})
     END                                                             AS overdue_ratio,
     coalesce(t.revenue_12m, 0)                                      AS revenue_12m,
     t.revenue_all,

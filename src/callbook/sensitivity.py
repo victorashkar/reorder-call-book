@@ -35,7 +35,7 @@ from pathlib import Path
 import duckdb
 
 from .backtest import FIRST_CUTOFF, LAST_CUTOFF, RuleScore, month_ends, run_backtest
-from .cadence import DEFAULT_MIN_ORDERS
+from .cadence import DEFAULT_MIN_GAP, DEFAULT_MIN_ORDERS
 
 THRESHOLDS = (1.5, 2.0, 2.5, 3.0)
 WINDOWS = (60, 90, 120)
@@ -77,6 +77,7 @@ class SensitivityResult:
     cutoffs: list[dt.date]         # the cutoffs pooled in every cell
     skipped: list[dt.date]         # cutoffs whose longest window runs past the data
     cells: list[SensitivityCell]   # threshold-major: (t1, w1), (t1, w2), ...
+    min_gap: float = DEFAULT_MIN_GAP
 
     def cell(self, threshold: float, window_days: int) -> SensitivityCell:
         for c in self.cells:
@@ -107,6 +108,7 @@ def run_sensitivity(
     thresholds: tuple[float, ...] = THRESHOLDS,
     windows: tuple[int, ...] = WINDOWS,
     min_orders: int = DEFAULT_MIN_ORDERS,
+    min_gap: float = DEFAULT_MIN_GAP,
 ) -> SensitivityResult:
     """Run the backtest once per window over the raw_lines in `con` and pool each
     (threshold, window) cell over the cutoffs whose longest window is observed."""
@@ -118,7 +120,8 @@ def run_sensitivity(
     longest = windows[-1]
 
     # Longest window first: it fixes which cutoffs every cell can use.
-    first = run_backtest(con, cutoffs, window_days=longest, min_orders=min_orders)
+    first = run_backtest(con, cutoffs, window_days=longest, min_orders=min_orders,
+                         min_gap=min_gap)
     data_end = first.data_end
     common = [r.cutoff for r in first.cutoffs if r.window_complete]
     skipped = [r.cutoff for r in first.cutoffs if not r.window_complete]
@@ -128,7 +131,7 @@ def run_sensitivity(
     cells: dict[tuple[float, int], SensitivityCell] = {}
     for w in reversed(windows):
         if w != longest:
-            run_backtest(con, common, window_days=w, min_orders=min_orders)
+            run_backtest(con, common, window_days=w, min_orders=min_orders, min_gap=min_gap)
         scorable = non_returning = 0
         revenue_lost = Decimal(0)
         flagged = {t: RuleScore(0, 0, Decimal(0)) for t in thresholds}
@@ -150,7 +153,8 @@ def run_sensitivity(
             cells[(t, w)] = SensitivityCell(t, w, len(common), scorable, non_returning,
                                             revenue_lost, flagged[t], silence[t])
     ordered = [cells[(t, w)] for t in thresholds for w in windows]
-    return SensitivityResult(thresholds, windows, min_orders, data_end, common, skipped, ordered)
+    return SensitivityResult(thresholds, windows, min_orders, data_end, common, skipped, ordered,
+                             min_gap)
 
 
 CSV_COLUMNS = [
@@ -202,6 +206,7 @@ def format_sensitivity(result: SensitivityResult) -> str:
     lines = [
         f"sensitivity: thresholds {', '.join(f'{t:g}' for t in result.thresholds)}; windows "
         f"{', '.join(str(w) for w in result.windows)} days; min orders {result.min_orders}; "
+        f"usual gap floor {result.min_gap:g} days; "
         f"pooled over {len(result.cutoffs)} cutoffs {result.cutoffs[0]} .. {result.cutoffs[-1]} "
         f"(every window observed; data ends {result.data_end})",
         "flagged = scorable accounts at or above the threshold; silence = the same number of "

@@ -10,7 +10,8 @@ For each cutoff:
    account's last order date and usual gap.
 2. Flags. The cadence step scores every account as of the cutoff. An account is
    flagged if it is scorable (at least `min_orders` order days) and its overdue
-   ratio is at or above `threshold`.
+   ratio is at or above `threshold`. The ratio divides by the larger of the
+   median gap and `min_gap` days.
 3. Outcome. An account "returned" if it has an order day in the window from the
    day after the cutoff up to and including cutoff + `window_days`. Outcomes
    come from the data cleaned in full, so an order that was later cancelled in
@@ -30,7 +31,7 @@ from dataclasses import dataclass
 
 import duckdb
 
-from .cadence import DEFAULT_MIN_ORDERS, score
+from .cadence import DEFAULT_MIN_GAP, DEFAULT_MIN_ORDERS, score
 from .clean import clean
 from .workbook import DEFAULT_THRESHOLD
 
@@ -70,6 +71,7 @@ class BacktestResult:
     min_orders: int
     data_end: dt.date
     cutoffs: list[CutoffResult]
+    min_gap: float = DEFAULT_MIN_GAP
 
 
 def _date(d: dt.date) -> str:
@@ -82,6 +84,7 @@ def run_backtest(
     window_days: int = DEFAULT_WINDOW_DAYS,
     threshold: float = DEFAULT_THRESHOLD,
     min_orders: int = DEFAULT_MIN_ORDERS,
+    min_gap: float = DEFAULT_MIN_GAP,
 ) -> BacktestResult:
     """Run the backtest on the raw_lines already loaded into `con`.
 
@@ -117,7 +120,7 @@ def run_backtest(
             report = clean(con)
             if not report.reconciles:
                 raise RuntimeError(f"cleaning as of {cutoff} does not reconcile: {report}")
-            score(con, as_of=cutoff, min_orders=min_orders)
+            score(con, as_of=cutoff, min_orders=min_orders, min_gap=min_gap)
             con.execute(
                 f"""
                 INSERT INTO backtest_accounts
@@ -149,7 +152,7 @@ def run_backtest(
         con.execute("CREATE OR REPLACE TABLE raw_lines AS SELECT * FROM backtest_raw")
         con.execute("DROP TABLE backtest_raw")
     clean(con)
-    return BacktestResult(window_days, threshold, min_orders, data_end, results)
+    return BacktestResult(window_days, threshold, min_orders, data_end, results, min_gap)
 
 
 def account_sets(con: duckdb.DuckDBPyConnection, cutoff: dt.date) -> dict[str, set[str]]:
@@ -171,7 +174,8 @@ def account_sets(con: duckdb.DuckDBPyConnection, cutoff: dt.date) -> dict[str, s
 def format_result(result: BacktestResult) -> str:
     lines = [
         f"window {result.window_days} days, threshold {result.threshold}, "
-        f"min orders {result.min_orders}, data ends {result.data_end}",
+        f"min orders {result.min_orders}, usual gap floor {result.min_gap:g} days, "
+        f"data ends {result.data_end}",
         f"{'cutoff':<10}  {'window end':<10}  {'accounts':>8}  {'scorable':>8}  "
         f"{'flagged':>7}  {'no order':>8}  {'flagged, no order':>17}",
     ]

@@ -58,6 +58,7 @@ class BacktestSettings:
     min_orders: int
     flat_days: int
     data_end: dt.date
+    min_gap: float = 0.0
 
 
 # header, width, named range, number format. Columns A:L are inputs written by Python.
@@ -150,7 +151,7 @@ def add_backtest_sheet(wb, rows: list[BacktestRow], settings: BacktestSettings) 
                 f"with {settings.flat_days} or more days since its last order (N accounts). Cadence rule: "
                 f"the N scorable accounts with the highest overdue ratio. Both lists have the same length.")
     ws["A3"] = (f"Window {settings.window_days} days after the cutoff; at least {settings.min_orders} "
-                f"order days to be scorable; data ends {settings.data_end.isoformat()}. Precision: share of "
+                f"order days to be scorable; usual gap floor {settings.min_gap:g} days; data ends {settings.data_end.isoformat()}. Precision: share of "
                 "the list with no order in the window. Recall: share of all scorable accounts with no order "
                 "that the list holds. No order in a window is not proof that a customer was lost.")
 
