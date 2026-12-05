@@ -48,3 +48,61 @@ def score(
         "min_gap": f"CAST({float(min_gap)!r} AS DOUBLE)",
     })
     return as_of
+
+
+def mean_gap_comparison(
+    con: duckdb.DuckDBPyConnection,
+    threshold: float = 2.0,
+    min_gap: float = DEFAULT_MIN_GAP,
+) -> dict:
+    """Compare the median gap the rule uses with the mean gap it does not use.
+
+    Run after `score`. Over the scorable accounts it counts where the mean gap is
+    above, below or equal to the median, and how many accounts each would flag at
+    `threshold`, both with the same `min_gap` floor. Revenue is trailing 12-month.
+    One long pause (a summer away, say) pulls the mean up and hides an account
+    that has gone quiet against its normal rhythm; the median ignores it.
+    """
+    row = con.execute(
+        """
+        WITH gaps AS (
+            SELECT customer_id,
+                   date_diff('day',
+                             lag(order_date) OVER (PARTITION BY customer_id ORDER BY order_date),
+                             order_date) AS gap_days
+            FROM order_days
+        ),
+        g AS (
+            SELECT c.customer_id,
+                   c.median_gap_days                     AS median_gap,
+                   avg(gaps.gap_days)                    AS mean_gap,
+                   c.days_since_last,
+                   c.revenue_12m
+            FROM account_cadence c JOIN gaps USING (customer_id)
+            WHERE c.scorable AND gaps.gap_days IS NOT NULL
+            GROUP BY ALL
+        ),
+        f AS (
+            SELECT *,
+                   days_since_last / greatest(median_gap, $min_gap) >= $threshold AS by_median,
+                   days_since_last / greatest(mean_gap, $min_gap) >= $threshold   AS by_mean
+            FROM g
+        )
+        SELECT count(*),
+               count(*) FILTER (WHERE mean_gap > median_gap),
+               count(*) FILTER (WHERE mean_gap < median_gap),
+               count(*) FILTER (WHERE mean_gap = median_gap),
+               median(mean_gap / median_gap),
+               count(*) FILTER (WHERE by_median),
+               count(*) FILTER (WHERE by_mean),
+               count(*) FILTER (WHERE by_median AND by_mean),
+               coalesce(sum(revenue_12m) FILTER (WHERE by_median), 0),
+               coalesce(sum(revenue_12m) FILTER (WHERE by_mean), 0)
+        FROM f
+        """,
+        {"min_gap": float(min_gap), "threshold": float(threshold)},
+    ).fetchone()
+    keys = ("scorable", "mean_above_median", "mean_below_median", "mean_equals_median",
+            "median_of_mean_over_median", "flagged_by_median", "flagged_by_mean",
+            "flagged_by_both", "revenue_12m_by_median", "revenue_12m_by_mean")
+    return dict(zip(keys, row))
