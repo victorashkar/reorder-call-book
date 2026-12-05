@@ -97,8 +97,10 @@ jobs:
       - name: Usual gap floor sweep on the committed extract
         run: callbook backtest --floors --source data/extract/online_retail_ii_extract.csv --floor-out /tmp/gap-floor-extract.csv
 
-      - name: Benchmark the build on the committed extract
-        run: callbook bench --source data/extract/online_retail_ii_extract.csv --runs 3 --recalc
+      - name: Benchmark the build, backtest and pivot included, on the committed extract
+        run: |
+          callbook bench --source data/extract/online_retail_ii_extract.csv --runs 3 --recalc --json /tmp/bench-extract.json
+          python -c "import json; r = json.load(open('/tmp/bench-extract.json')); print(r['stages'])"
 
   # Optional: a failure here (for example a Playwright download problem) does not fail the run.
   preview-capture:

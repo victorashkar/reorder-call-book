@@ -22,7 +22,7 @@ The rest of `docs/DESIGN.md` is built one pull request at a time, in this order:
 13. Static preview page with a download link. Done; `site/index.html` opens from disk and its values are tested against the recalculated workbook.
 14. Headless-browser screenshot and GIF of the preview page. Done; Playwright captures `site/index.html`, and a test fails when the images are older than the page or the workbook.
 15. Excel package compatibility tests and a manual desktop-Excel checklist. Done; `callbook excel-check` passes on the committed workbook, and the ten desktop Excel steps in `docs/EXCEL_CHECKLIST.md` are not yet confirmed by hand.
-16. Benchmark extended to the backtest; README results regenerated from the real data.
+16. Benchmark extended to the backtest; README results regenerated from the real data. Done; on the full data the backtest and sensitivity grid are 89.1% of a 23.1 s build, and the pivot 49.0% of the workbook write.
 17. Architecture diagram updated for the full system.
 18. CHANGELOG.md and a 0.2.0 release.
 19. README CI badge, "What I learned" and "Next steps".

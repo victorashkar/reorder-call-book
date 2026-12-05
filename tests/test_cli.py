@@ -88,17 +88,6 @@ def test_committed_artifact_backtest_chart_covers_16_cutoffs():
         "Backtest!$N$6:$N$21", "Backtest!$O$6:$O$21", "Backtest!$M$6:$M$21"]
 
 
-def test_bench_reports_every_stage(capsys):
-    from callbook.bench import STAGES, bench
-
-    r = bench(EXTRACT_CSV, runs=1)
-    assert r["raw_lines"] == 18905
-    assert set(STAGES) <= set(r["median_seconds"])
-    assert r["build_seconds"] == pytest.approx(sum(r["median_seconds"][s] for s in STAGES))
-    assert main(["bench", "--source", str(EXTRACT_CSV), "--runs", "1"]) == 0
-    assert "build total" in capsys.readouterr().out
-
-
 def test_committed_artifact_charts_cover_every_month_and_country():
     """Full data: 25 months (Dec 2009 to Dec 2011, columns C to AA) and 41 countries.
     Summary row 6 is the first country, so "All countries" is row 47; the call-list

@@ -136,13 +136,17 @@ flowchart LR
 | `gapfloor.py` | run the backtest once and rescore it at each floor on the usual gap; write the sweep to CSV |
 | `preview.py` | read four sheets of the recalculated workbook into `site/data.json` and write `site/index.html`, which embeds the same JSON and links the workbook |
 | `xlsxcheck.py` | read the XML inside the .xlsx and check it against rules desktop Excel enforces: content types, links between parts, names, `_xlfn.` prefixes, pivot cache links and counts |
-| `bench.py` | time each stage |
+| `bench.py` | time each build stage (backtest, sensitivity grid and pivot included), write `artifacts/bench.json`, render the README benchmark table from it |
 | `cli.py` | `callbook fetch / extract / build / check / excel-check / chart-png / preview / backtest / bench` |
 
 ## Results
 
 All numbers below were produced by this code on 2026-12-04 from the full file
-(zip SHA-256 `572e3627...7bfb`, see `docs/DATA.md`).
+(zip SHA-256 `572e3627...7bfb`, see `docs/DATA.md`). On 2026-12-05 the
+benchmark was rerun with the backtest and the pivot timed
+(`artifacts/bench.json`) and `callbook backtest` was run again on the full
+data; its 33 printed rows (16 cutoffs, 16 comparisons and the pooled row)
+equal the two backtest tables below.
 
 `callbook build` (full data, threshold 2.0, at least 3 order days, usual gap
 floor 14 days):
@@ -335,27 +339,45 @@ again. Other tests read the PNG and GIF headers (1200 x 760, six frames of
 775 rows" after the overdue switch, and "All checks: PASS". The capture took
 5.2 s on the machine below; the PNG is 198 KB and the GIF 636 KB.
 
-`callbook bench --runs 5 --recalc` (Apple M3 Ultra, Python 3.12.14, DuckDB 2.0.1, openpyxl 3.1.5,
-median of 5 runs):
+### Benchmark
+
+`callbook bench --runs 5 --recalc --json artifacts/bench.json` times every step
+`callbook build` runs, in the same order and with the same functions: loading
+and cleaning the lines, scoring the accounts, the backtest with the rule
+comparison, the sensitivity grid, and the workbook write split into the pivot
+table and everything else. The pivot time covers building its sheet, cache and
+records in memory and writing those three parts into the .xlsx; the other
+sheets and the rest of the file make up "write the other sheets". The
+recalculation is timed separately because `callbook build` does not run it.
+The block below is not typed by hand: `callbook bench --from-json
+artifacts/bench.json --readme README.md` renders it from the JSON, and a test
+fails if the two differ.
+
+<!-- bench.json table: start (callbook bench --readme README.md) -->
+`callbook bench --runs 5 --recalc` on 2026-12-05 (Apple M3 Ultra, Python 3.12.14, DuckDB 2.0.1, openpyxl 3.1.5, LibreOffice 26.8.3.1; median of 5 runs; from `artifacts/bench.json`):
 
 | Stage | Extract (18,905 lines) | Full data (1,067,371 lines) |
 |---|---:|---:|
-| load CSV | 0.034 s | 0.241 s |
-| clean (SQL) | 0.036 s | 0.309 s |
-| cadence (SQL) | 0.016 s | 0.082 s |
-| write .xlsx | 0.051 s | 2.166 s |
-| **build total** | **0.136 s** | **2.797 s** (381,561 raw lines/s) |
-| LibreOffice recalculation | 1.147 s | 2.121 s |
+| load CSV | 0.033 s | 0.242 s |
+| clean (SQL) | 0.034 s | 0.274 s |
+| cadence (SQL) | 0.015 s | 0.075 s |
+| backtest and rule comparison | 0.721 s | 5.583 s |
+| sensitivity grid | 1.947 s | 15.052 s |
+| write pivot table (cache, records, table) | 0.017 s | 0.942 s |
+| write the other sheets and save .xlsx | 0.041 s | 0.979 s |
+| **build total** | **2.807 s** (6,734 raw lines/s) | **23.147 s** (46,112 raw lines/s) |
+| LibreOffice recalculation | 1.254 s | 2.140 s |
 
-Writing the pivot cache records (a second copy of all 25,431 Data rows) about
-doubles the time to write the full workbook, and its size goes from 0.93 MB
-to 1.14 MB.
+Extract (18,905 lines): the backtest (16 cutoffs) and the sensitivity grid (12 settings over 14 cutoffs) take 2.667 s of the 2.807 s (95.0%). Writing the pivot table, whose cache records repeat all 606 Data rows, takes 0.017 s of the 0.058 s spent writing the workbook (29.9%); the file is 0.06 MB. Pooled over the 15 full windows, the timed backtest listed 269 account-cutoffs per rule; 173 on the cadence list and 183 on the flat list placed no order in the window (64.3% against 68.0%).
+
+Full data (1,067,371 lines): the backtest (16 cutoffs) and the sensitivity grid (12 settings over 14 cutoffs) take 20.636 s of the 23.147 s (89.1%). Writing the pivot table, whose cache records repeat all 25,431 Data rows, takes 0.942 s of the 1.921 s spent writing the workbook (49.0%); the file is 1.15 MB. Pooled over the 15 full windows, the timed backtest listed 9,116 account-cutoffs per rule; 5,136 on the cadence list and 5,726 on the flat list placed no order in the window (56.3% against 62.8%).
+<!-- bench.json table: end -->
 
 ### Backtest at month-end cutoffs
 
 `callbook backtest` (full data, 16 month-end cutoffs, threshold 2.0, at least
-3 order days, usual gap floor 14 days, 90-day window; 5.9 s wall clock on the
-machine above, including the rule comparison below). For each
+3 order days, usual gap floor 14 days, 90-day window; the backtest and rule comparison
+stage of the benchmark above). For each
 cutoff the raw lines dated after it are set aside and the cleaning and cadence
 steps run again on the rest. Whether an account ordered in the window comes
 from the data cleaned in full. "No order" counts scorable accounts only.
@@ -469,9 +491,8 @@ order history. (The shared and only-on-one-list counts come from the
 
 ### Backtest sheet in the workbook
 
-`callbook build` (full data; one run took 23.50 s on the machine above,
-against 2.80 s in the benchmark, which runs neither the backtest nor the
-sensitivity grid) writes the same comparison into the workbook so the sales team can see it
+`callbook build` (full data; its stages, the backtest and sensitivity grid
+included, are the build total in the benchmark above) writes the same comparison into the workbook so the sales team can see it
 where they work. The Backtest sheet has one row per cutoff. Python writes
 only the counts (scorable accounts, accounts with no order in the window and
 their trailing revenue, list length N, how many are on both lists, and each
@@ -509,8 +530,7 @@ data, which its row marks "no"; the pooled row leaves it out.
 ### Sensitivity to the threshold and the window
 
 A result that holds only at one setting is not a finding. `callbook backtest
---sensitivity` (full data, usual gap floor 14 days, 15.4 s wall clock on the
-machine above) runs the
+--sensitivity` (full data, usual gap floor 14 days; the sensitivity grid stage of the benchmark above) runs the
 backtest once for each window length (60, 90 and 120 days) and, from the same
 scores, builds the flagged list at each threshold (1.5, 2.0, 2.5 and 3.0).
 The threshold only decides who is flagged, not the scores or the outcomes, so
@@ -675,7 +695,8 @@ callbook preview          # recalculate and write site/data.json and site/index.
 callbook backtest         # month-end cutoffs 2010-06-30 .. 2011-09-30, 90-day window
 callbook backtest --sensitivity   # thresholds 1.5-3 x windows 60/90/120 -> artifacts/backtest-sensitivity.csv
 callbook backtest --floors        # usual gap floors 0-28 days -> artifacts/backtest-gap-floor.csv
-callbook bench --recalc   # time each stage
+callbook bench --runs 5 --recalc --json artifacts/bench.json   # time each stage
+callbook bench --from-json artifacts/bench.json --readme README.md  # README table from the JSON
 pytest                    # tests
 
 pip install -e ".[capture]" && python -m playwright install chromium

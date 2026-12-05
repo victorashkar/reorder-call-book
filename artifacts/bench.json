@@ -1,0 +1,152 @@
+{
+  "date": "2026-12-05",
+  "command": "callbook bench --runs 5 --recalc",
+  "stages": [
+    "load_csv",
+    "clean_sql",
+    "cadence_sql",
+    "backtest",
+    "sensitivity",
+    "write_pivot",
+    "write_other",
+    "libreoffice_recalc"
+  ],
+  "build_stages": [
+    "load_csv",
+    "clean_sql",
+    "cadence_sql",
+    "backtest",
+    "sensitivity",
+    "write_pivot",
+    "write_other"
+  ],
+  "environment": {
+    "callbook": "0.1.0",
+    "python": "3.12.14",
+    "duckdb": "2.0.1",
+    "openpyxl": "3.1.5",
+    "os": "Darwin 25.5.0 arm64",
+    "cpu": "Apple M3 Ultra",
+    "libreoffice": "26.8.3.1"
+  },
+  "results": [
+    {
+      "source": "online_retail_ii_extract.csv",
+      "raw_lines": 18905,
+      "runs": 5,
+      "median_seconds": {
+        "load_csv": 0.0333,
+        "clean_sql": 0.0343,
+        "cadence_sql": 0.0147,
+        "backtest": 0.7205,
+        "sensitivity": 1.9467,
+        "write_pivot": 0.0173,
+        "write_other": 0.0405,
+        "libreoffice_recalc": 1.2544
+      },
+      "min_seconds": {
+        "load_csv": 0.033,
+        "clean_sql": 0.0333,
+        "cadence_sql": 0.0145,
+        "backtest": 0.7073,
+        "sensitivity": 1.9366,
+        "write_pivot": 0.017,
+        "write_other": 0.0397,
+        "libreoffice_recalc": 1.1893
+      },
+      "max_seconds": {
+        "load_csv": 0.0448,
+        "clean_sql": 0.0386,
+        "cadence_sql": 0.0158,
+        "backtest": 0.7256,
+        "sensitivity": 1.9876,
+        "write_pivot": 0.0183,
+        "write_other": 0.0536,
+        "libreoffice_recalc": 4.3661
+      },
+      "build_seconds": 2.8073,
+      "lines_per_second": 6734,
+      "outputs": {
+        "as_of": "2011-12-08",
+        "account_months": 606,
+        "scorable_accounts": 80,
+        "pivot_records": 606,
+        "xlsx_bytes": 63142,
+        "backtest_cutoffs": 16,
+        "backtest_full_windows": 15,
+        "backtest_pooled": {
+          "listed": 269,
+          "shared": 218,
+          "no_order": 355,
+          "scorable": 725,
+          "cadence_hits": 173,
+          "flat_hits": 183,
+          "revenue_no_order": 540266.35,
+          "cadence_revenue": 252461.03,
+          "flat_revenue": 243581.72
+        },
+        "sensitivity_cells": 12,
+        "sensitivity_cutoffs": 14
+      }
+    },
+    {
+      "source": "online_retail_ii.csv",
+      "raw_lines": 1067371,
+      "runs": 5,
+      "median_seconds": {
+        "load_csv": 0.2419,
+        "clean_sql": 0.2744,
+        "cadence_sql": 0.0746,
+        "backtest": 5.5833,
+        "sensitivity": 15.0523,
+        "write_pivot": 0.9419,
+        "write_other": 0.9789,
+        "libreoffice_recalc": 2.1401
+      },
+      "min_seconds": {
+        "load_csv": 0.2343,
+        "clean_sql": 0.2653,
+        "cadence_sql": 0.0731,
+        "backtest": 5.4931,
+        "sensitivity": 14.822,
+        "write_pivot": 0.8607,
+        "write_other": 0.966,
+        "libreoffice_recalc": 2.0769
+      },
+      "max_seconds": {
+        "load_csv": 0.2811,
+        "clean_sql": 0.5557,
+        "cadence_sql": 0.0831,
+        "backtest": 5.8016,
+        "sensitivity": 15.3571,
+        "write_pivot": 0.9613,
+        "write_other": 1.0181,
+        "libreoffice_recalc": 2.6068
+      },
+      "build_seconds": 23.1473,
+      "lines_per_second": 46112,
+      "outputs": {
+        "as_of": "2011-12-09",
+        "account_months": 25431,
+        "scorable_accounts": 3154,
+        "pivot_records": 25431,
+        "xlsx_bytes": 1153990,
+        "backtest_cutoffs": 16,
+        "backtest_full_windows": 15,
+        "backtest_pooled": {
+          "listed": 9116,
+          "shared": 6917,
+          "no_order": 12066,
+          "scorable": 29283,
+          "cadence_hits": 5136,
+          "flat_hits": 5726,
+          "revenue_no_order": 17848222.72,
+          "cadence_revenue": 7536029.28,
+          "flat_revenue": 6848830.11
+        },
+        "sensitivity_cells": 12,
+        "sensitivity_cutoffs": 14
+      }
+    }
+  ]
+}

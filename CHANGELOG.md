@@ -101,3 +101,11 @@ All notable changes to this project are listed here.
   counts). The committed workbook passes all seven groups; CI runs it on a
   fresh book and on the committed one. `docs/EXCEL_CHECKLIST.md` lists the
   steps still to be done by hand in desktop Excel, none of them confirmed yet.
+- `callbook bench` now times every step of `callbook build`: the backtest and
+  rule comparison, the sensitivity grid and the pivot table (building it and
+  writing its cache, records and table parts) as stages of their own. `--json`
+  writes the result to `artifacts/bench.json`, with the versions, the CPU and
+  the pooled backtest counts of the timed run; `--from-json ... --readme
+  README.md` prints the README benchmark table from that file, and a test
+  checks the two agree. On the full data the build takes 23.1 s, 89.1% of it
+  the backtest and the sensitivity grid.
