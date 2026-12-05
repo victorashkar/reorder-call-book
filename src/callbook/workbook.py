@@ -18,8 +18,9 @@ from openpyxl.utils import get_column_letter
 from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.worksheet.datavalidation import DataValidation
 
-from .owners import ALL_OWNERS, OWNER_LABEL, OWNERS, owner_for
+from .backtest_sheet import BacktestRow, BacktestSettings, add_backtest_sheet
 from .charts import add_charts_sheet
+from .owners import ALL_OWNERS, OWNER_LABEL, OWNERS, owner_for
 from .pivot import PivotSpec, add_pivot
 
 DEFAULT_THRESHOLD = 2.0
@@ -61,6 +62,9 @@ class BookInputs:
     notes: list[tuple[str, str]] = field(default_factory=list)
     threshold: float = DEFAULT_THRESHOLD
     min_orders: int = 3
+    # One row per backtest cutoff; no Backtest sheet when None.
+    backtest: list[BacktestRow] | None = None
+    backtest_settings: BacktestSettings | None = None
 
 
 def _name(wb: Workbook, name: str, sheet: str, ref: str) -> None:
@@ -408,6 +412,36 @@ def _pivot_sheet(wb: Workbook, inputs: BookInputs) -> None:
         ws.column_dimensions[get_column_letter(col)].width = 13
 
 
+# label, numerator range, denominator range, key of the Python result in BookInputs.expected
+BACKTEST_CHECKS = [
+    ("Backtest pooled precision, cadence rule", "BtCadenceHits", "BtListed", "backtest_precision_cadence"),
+    ("Backtest pooled precision, flat rule", "BtFlatHits", "BtListed", "backtest_precision_flat"),
+    ("Backtest pooled recall, cadence rule", "BtCadenceHits", "BtNoOrder", "backtest_recall_cadence"),
+    ("Backtest pooled recall, flat rule", "BtFlatHits", "BtNoOrder", "backtest_recall_flat"),
+    ("Backtest pooled revenue captured, cadence rule", "BtCadenceRevenue", "BtNoOrderRevenue",
+     "backtest_revenue_cadence"),
+    ("Backtest pooled revenue captured, flat rule", "BtFlatRevenue", "BtNoOrderRevenue",
+     "backtest_revenue_flat"),
+]
+
+
+def _backtest_checks(inputs: BookInputs) -> list[tuple[str, str, float, str]]:
+    """Pooled rates recomputed with SUMPRODUCT over the full-window rows, against Python.
+
+    The Backtest sheet's own pooled row uses SUMIFS; these use SUMPRODUCT, a second
+    route to the same sums. A rate Python could not compute (no full window, or an
+    empty denominator) gets no check row.
+    """
+    if not inputs.backtest:
+        return []
+    full = '--(BtFull="yes")'
+    return [
+        (label, f"=SUMPRODUCT({full},{num})/SUMPRODUCT({full},{den})", inputs.expected[key], "0.0000%")
+        for label, num, den, key in BACKTEST_CHECKS
+        if inputs.expected.get(key) is not None
+    ]
+
+
 def _checks_sheet(wb: Workbook, inputs: BookInputs, call_last: int) -> None:
     ws = wb.create_sheet("Checks")
     ws["A1"] = "Checks: workbook totals against the SQL pipeline"
@@ -427,13 +461,19 @@ def _checks_sheet(wb: Workbook, inputs: BookInputs, call_last: int) -> None:
         ("Call list revenue last 12 months (GBP)", "=SUM(CallRevenue12m)", e["scorable_revenue_12m"], MONEY_FMT),
         ("Error values on call list", f"=SUMPRODUCT(--ISERROR('Call List'!A{CALL_FIRST_ROW}:{CALL_LAST_COL}{call_last}))", 0, "0"),
     ]
+    checks = [(*c, False) for c in checks] + [(*c, True) for c in _backtest_checks(inputs)]
     first = 4
-    for r, (label, formula, expected, fmt) in enumerate(checks, start=first):
+    for r, (label, formula, expected, fmt, is_rate) in enumerate(checks, start=first):
         ws.cell(row=r, column=1, value=label)
         ws.cell(row=r, column=2, value=formula).number_format = fmt
         ws.cell(row=r, column=3, value=expected).number_format = fmt
-        ws.cell(row=r, column=4, value=f"=ROUND(B{r}-C{r},2)").number_format = fmt
-        ws.cell(row=r, column=5, value=f'=IF(ABS(D{r})<0.005,"PASS","FAIL")')
+        if is_rate:
+            # A rate must agree with Python to 6 decimal places (0.0001 percentage points).
+            ws.cell(row=r, column=4, value=f"=B{r}-C{r}").number_format = "0.000000"
+            ws.cell(row=r, column=5, value=f'=IF(ABS(D{r})<0.0000005,"PASS","FAIL")')
+        else:
+            ws.cell(row=r, column=4, value=f"=ROUND(B{r}-C{r},2)").number_format = fmt
+            ws.cell(row=r, column=5, value=f'=IF(ABS(D{r})<0.005,"PASS","FAIL")')
     last = first + len(checks) - 1
     ws.cell(row=last + 2, column=1, value="All checks").font = Font(bold=True)
     ws.cell(row=last + 2, column=5,
@@ -450,6 +490,8 @@ def write_book(inputs: BookInputs, path: Path) -> Path:
     layout = _summary_sheet(wb, inputs)
     _pivot_sheet(wb, inputs)
     add_charts_sheet(wb, layout)
+    if inputs.backtest is not None and inputs.backtest_settings is not None:
+        add_backtest_sheet(wb, inputs.backtest, inputs.backtest_settings)
     _data_sheet(wb, inputs)
     _checks_sheet(wb, inputs, call_last)
     # Open on the call list.

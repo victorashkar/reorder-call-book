@@ -24,12 +24,12 @@ from test_pivot import NS, R_ID, REL, Package
 C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
 
 
-def chart_parts(path):
-    """Follow workbook -> Charts sheet -> drawing -> chart parts, in drawing order."""
+def chart_parts(path, sheet_name="Charts"):
+    """Follow workbook -> sheet -> drawing -> chart parts, in drawing order."""
     pkg = Package(path)
     wb = pkg.xml("xl/workbook.xml")
     wb_rels = pkg.rels("xl/workbook.xml")
-    sheet_rid = next(s.get(R_ID) for s in wb.find("m:sheets", NS) if s.get("name") == "Charts")
+    sheet_rid = next(s.get(R_ID) for s in wb.find("m:sheets", NS) if s.get("name") == sheet_name)
     sheet = wb_rels[sheet_rid][1]
     drawing = pkg.one(sheet, "drawing")
     # Charts in the order the drawing anchors them (line chart first, bar chart below it).

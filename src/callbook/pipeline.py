@@ -8,6 +8,9 @@ from pathlib import Path
 
 import duckdb
 
+from .backtest import (DEFAULT_WINDOW_DAYS, FIRST_CUTOFF, FLAT_RULE_DAYS, LAST_CUTOFF,
+                       compare_rules, month_ends, pool, run_backtest)
+from .backtest_sheet import BacktestRow, BacktestSettings
 from .cadence import DEFAULT_MIN_ORDERS, score
 from .clean import CleanReport, clean
 from .sqlrun import connect, load_raw_csv
@@ -89,12 +92,54 @@ def gather_inputs(
                       notes=notes, threshold=threshold, min_orders=min_orders)
 
 
+def add_backtest(
+    con: duckdb.DuckDBPyConnection,
+    inputs: BookInputs,
+    cutoffs: list[dt.date] | None = None,
+    window_days: int = DEFAULT_WINDOW_DAYS,
+    flat_days: int = FLAT_RULE_DAYS,
+) -> None:
+    """Run the backtest and the rule comparison and put both into `inputs`.
+
+    By default the cutoffs are the month-ends from FIRST_CUTOFF to LAST_CUTOFF, none
+    later than the book's as-of date. The pooled rates Python computes go into
+    `inputs.expected`, where the Checks sheet compares them with its SUMPRODUCT rows.
+    Leaves the cadence tables as of the last cutoff, so call it after gather_inputs.
+    """
+    if cutoffs is None:
+        cutoffs = month_ends(FIRST_CUTOFF, min(LAST_CUTOFF, inputs.as_of))
+    result = run_backtest(con, cutoffs, window_days=window_days, threshold=inputs.threshold,
+                          min_orders=inputs.min_orders)
+    comparisons = compare_rules(con, result, flat_days)
+    inputs.backtest = [
+        BacktestRow(c.cutoff, r.window_end, c.window_complete, c.scorable, c.non_returning,
+                    float(c.revenue_non_returning), c.flat.listed, c.shared.listed,
+                    c.cadence.hits, c.flat.hits, float(c.cadence.revenue_hit), float(c.flat.revenue_hit))
+        for c, r in zip(comparisons, result.cutoffs)
+    ]
+    inputs.backtest_settings = BacktestSettings(window_days, inputs.threshold, inputs.min_orders,
+                                                flat_days, result.data_end)
+    pooled = pool(comparisons)
+    if pooled is not None:
+        inputs.expected.update({
+            "backtest_precision_cadence": pooled.cadence.precision(),
+            "backtest_precision_flat": pooled.flat.precision(),
+            "backtest_recall_cadence": pooled.recall(pooled.cadence),
+            "backtest_recall_flat": pooled.recall(pooled.flat),
+            "backtest_revenue_cadence": pooled.revenue_share(pooled.cadence),
+            "backtest_revenue_flat": pooled.revenue_share(pooled.flat),
+        })
+
+
 def build(
     raw_csv: Path,
     out_path: Path,
     as_of: dt.date | None = None,
     threshold: float = DEFAULT_THRESHOLD,
     min_orders: int = DEFAULT_MIN_ORDERS,
+    backtest: bool = True,
+    window_days: int = DEFAULT_WINDOW_DAYS,
+    flat_days: int = FLAT_RULE_DAYS,
 ) -> BuildResult:
     con = connect()
     load_raw_csv(con, raw_csv)
@@ -103,6 +148,8 @@ def build(
         raise RuntimeError(f"cleaning does not reconcile: {report}")
     used_as_of = score(con, as_of=as_of, min_orders=min_orders)
     inputs = gather_inputs(con, used_as_of, report, threshold, min_orders)
+    if backtest:
+        add_backtest(con, inputs, window_days=window_days, flat_days=flat_days)
     write_book(inputs, out_path)
     con.close()
     return BuildResult(out_path, used_as_of, report, inputs)
