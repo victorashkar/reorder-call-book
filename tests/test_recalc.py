@@ -12,7 +12,7 @@ from callbook.clean import clean
 from callbook.pipeline import build, gather_inputs
 from callbook.recalc import recalculate
 from callbook.sqlrun import connect, load_raw_csv
-from callbook.workbook import CALL_FIRST_ROW
+from callbook.workbook import CALL_FIRST_ROW, HISTORY_HEADER_ROW
 from conftest import EXTRACT_CSV, line
 
 pytestmark = pytest.mark.libreoffice
@@ -139,9 +139,74 @@ def test_lookup_of_an_unknown_id_says_so(book, soffice):
     wb.save(copy)
     values = load_workbook(recalculate(copy, tmp / "out_unknown", soffice), data_only=True)
     look = values["Account Lookup"]
+    assert look["C3"].value == "not on call list"
     assert look["B5"].value == "not on call list"
-    assert look["B7"].value is None  # owner: XLOOKUP falls back to "", read back as None
+    assert look["B7"].value == "not on call list"  # owner
     assert look["B15"].value == 0  # SUMIFS over no rows
+    assert history(look) == [(m, 0, 0) for m in WINDOW_MONTHS]
+    assert look[f"B{HISTORY_HEADER_ROW + 13}"].value == 0
+    assert look[f"C{HISTORY_HEADER_ROW + 13}"].value == 0
+
+
+# The 12 months from WindowStart (2011-01-01) to the as-of month (2011-12).
+WINDOW_MONTHS = [dt.date(2011, m, 1) for m in range(1, 13)]
+
+
+def history(ws):
+    """The Account Lookup month table: [(month, order days, revenue)] for its 12 rows."""
+    rows = []
+    for r in range(HISTORY_HEADER_ROW + 1, HISTORY_HEADER_ROW + 13):
+        month, days, revenue = (ws.cell(row=r, column=c).value for c in (1, 2, 3))
+        rows.append((month.date(), days, round(revenue, 2)))
+    return rows
+
+
+def duckdb_history(customer_id):
+    """Order days and revenue per month for one customer, straight from the clean lines.
+
+    Independent of the Data sheet: it counts distinct order dates in clean_lines,
+    not the account-month rows the workbook is built from."""
+    con = connect()
+    load_raw_csv(con, EXTRACT_CSV)
+    clean(con)
+    as_of = score(con)
+    got = {m: (int(d), round(float(r), 2)) for m, d, r in con.execute(
+        "SELECT CAST(date_trunc('month', order_date) AS DATE), count(DISTINCT order_date), sum(revenue) "
+        "FROM clean_lines WHERE customer_id = ? AND order_date <= ? GROUP BY 1",
+        [str(customer_id), as_of]).fetchall()}
+    return [(m, *got.get(m, (0, 0.0))) for m in WINDOW_MONTHS]
+
+
+def test_lookup_history_of_two_real_accounts_matches_duckdb(book, soffice):
+    """16175 is first on the extract's call list, so the built book opens on it.
+    12409 is not overdue: DuckDB has it ordering once in June 2011 (GBP 6,196.29)
+    and once in September 2011 (GBP 4,860.64), so 10 of its 12 rows are zero and
+    the total is 11,056.93, its revenue last 12 months on the Call List."""
+    result, values, tmp = book
+    look = values["Account Lookup"]
+    assert look["B3"].value == 16175
+    assert look["C3"].value == "on call list"
+    assert history(look) == duckdb_history(16175)
+    assert sum(r[2] for r in history(look)) == pytest.approx(look["B14"].value, abs=0.005)
+
+    copy = tmp / "lookup12409.xlsx"
+    shutil.copy(result.path, copy)
+    wb = load_workbook(copy)
+    wb["Account Lookup"]["B3"] = 12409
+    wb.save(copy)
+    look = load_workbook(recalculate(copy, tmp / "out12409", soffice), data_only=True)["Account Lookup"]
+    expected = duckdb_history(12409)
+    assert [r for r in expected if r[1]] == [(dt.date(2011, 6, 1), 1, 6196.29), (dt.date(2011, 9, 1), 1, 4860.64)]
+    assert history(look) == expected
+    total = HISTORY_HEADER_ROW + 13
+    assert look[f"A{total}"].value == "12 months"
+    assert look[f"B{total}"].value == 2
+    assert look[f"C{total}"].value == pytest.approx(11056.93, abs=0.005)
+    assert look["B14"].value == pytest.approx(11056.93, abs=0.005)  # Revenue last 12 months
+    rank = look["B5"].value
+    row = call_rows(values["Call List"])[rank - 1]
+    assert row[1] == 12409
+    assert look["B7"].value == row[11]  # synthetic owner from the same Call List row
 
 
 def test_owner_filter_splits_the_totals(book, soffice):
