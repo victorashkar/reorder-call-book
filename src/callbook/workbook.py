@@ -21,6 +21,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.worksheet.datavalidation import DataValidation
 
+from . import __version__
 from .backtest_sheet import BacktestRow, BacktestSettings, add_backtest_sheet
 from .sensitivity_sheet import add_sensitivity_sheet
 
@@ -123,6 +124,8 @@ def _notes_sheet(wb: Workbook, inputs: BookInputs) -> None:
     ws.column_dimensions["A"].width = 34
     ws.column_dimensions["B"].width = 100
     rows = [
+        ("Version", f"reorder-call-book {__version__}. CHANGELOG.md in the repository lists "
+                    "what changed in each version."),
         ("What this is", "Accounts judged against their own ordering rhythm: days since last order "
                          "divided by the account's median gap between order days, or by the "
                          "minimum usual gap on Assumptions if that is larger."),

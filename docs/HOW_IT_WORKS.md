@@ -175,7 +175,7 @@ order rows).
 
 | Sheet | Written by | Plain values Python types in | Reads from |
 |---|---|---|---|
-| Notes | `workbook.py` | source, licence, cleaning counts, caveats | none |
+| Notes | `workbook.py` | package version, source, licence, cleaning counts, caveats | none |
 | Assumptions | `workbook.py` | as-of date, overdue threshold, minimum usual gap, minimum order days | none |
 | Call List | `workbook.py`, owner names from `owners.py` | customer ID, country, order days, last order date, usual gap, synthetic owner | Assumptions, Data |
 | Account Lookup | `workbook.py` | the first customer ID on the call list, in the yellow cell | Assumptions, Call List, Data |
