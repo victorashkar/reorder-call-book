@@ -69,9 +69,23 @@ def test_cancelled_order_of_12346_is_off_the_committed_call_list():
 def test_committed_artifact_checks_pass(soffice, capsys):
     assert main(["check", str(ARTIFACT)]) == 0
     text = capsys.readouterr().out
-    assert text.count("PASS") == 9 and "FAIL" not in text  # 8 checks + "All checks"
+    # 8 workbook checks + 6 backtest checks + "All checks"
+    assert text.count("PASS") == 15 and "FAIL" not in text
     assert "Summary sheet grand total revenue (GBP)" in text
     assert "Pivot table grand total revenue (GBP)" in text
+    # Full data, pooled over 15 full windows: 5,068 / 9,116 and 5,726 / 9,116.
+    rows = {line[6:48].strip(): line for line in text.splitlines()}
+    assert float(rows["Backtest pooled precision, cadence rule"].split()[-1]) == pytest.approx(5068 / 9116)
+    assert float(rows["Backtest pooled precision, flat rule"].split()[-1]) == pytest.approx(5726 / 9116)
+
+
+def test_committed_artifact_backtest_chart_covers_16_cutoffs():
+    from test_backtest_sheet import line_series
+    from test_charts import chart_parts
+
+    pkg, _, _, (chart,) = chart_parts(ARTIFACT, "Backtest")
+    assert [s[2] for s in line_series(pkg, chart)] == [
+        "Backtest!$N$6:$N$21", "Backtest!$O$6:$O$21", "Backtest!$M$6:$M$21"]
 
 
 def test_bench_reports_every_stage(capsys):
