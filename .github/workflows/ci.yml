@@ -65,6 +65,11 @@ jobs:
           callbook build --source data/extract/online_retail_ii_extract.csv --out /tmp/ci-book.xlsx
           callbook check /tmp/ci-book.xlsx
 
+      - name: Write the static preview page for the extract book
+        run: |
+          callbook preview /tmp/ci-book.xlsx --site /tmp/ci-site
+          test -s /tmp/ci-site/index.html && test -s /tmp/ci-site/data.json
+
       - name: Render the Charts and Backtest sheets to PNG with LibreOffice
         run: |
           callbook chart-png /tmp/ci-book.xlsx --out chart-png/charts-extract.png

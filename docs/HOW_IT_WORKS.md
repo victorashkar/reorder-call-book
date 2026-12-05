@@ -693,6 +693,48 @@ days, had been quiet for 9 days (ratio 9 / 4 = 2.25), and is now at
 9 / 14 = 0.64. The list falls from 788 accounts and GBP 664,507.49 at risk to
 775 accounts and GBP 480,186.03.
 
+## Seeing it without Excel (the preview page)
+
+Not every reviewer has Excel. `callbook preview` makes a web page,
+`site/index.html`, that shows four sheets of the committed workbook: the Call
+List, the Summary, the Backtest and the Checks. It works like this:
+
+1. LibreOffice opens a copy of the workbook and recalculates every formula,
+   exactly as the tests do. The page therefore shows what the formulas give,
+   not what Python wrote into the cells.
+2. Python reads the four sheets of that recalculated copy, cell by cell, and
+   saves them as one JSON file, `site/data.json` (JSON is a plain-text format
+   for tables and lists that any program can read).
+3. The same JSON is copied into the page itself, and a short piece of plain
+   JavaScript turns it into tables. Browsers refuse to let a page read a
+   separate file from your own disk, but they do run what is inside the page,
+   so a double-click on `site/index.html` is enough: no web server, no
+   internet connection.
+4. A button on the page downloads the workbook. The link is the relative path
+   `../artifacts/reorder-call-book.xlsx`, so it works as long as the `site`
+   and `artifacts` folders sit side by side, as they do in the repository.
+
+The yellow note at the top says which settings the flags were calculated
+with: threshold 2 times the usual gap, usual gap at least 14 days, as of
+2011-12-09. The page is a snapshot. It cannot recalculate; to try another
+threshold, open the workbook and change the yellow cell on the Assumptions
+sheet.
+
+Checking the page by hand against the account worked above: its first row is
+customer 16029, last order 2011-11-01, usual gap 8.0 days, 38 days since the
+last order and an overdue ratio of 2.71 (38 / 14, because the 8-day gap is
+below the 14-day floor), OVERDUE, GBP 47,347.41 at risk. The line above the
+table reads "3,154 scored accounts; 775 OVERDUE; revenue at risk GBP
+480,186.03", the same figures as the Call List and the Summary's "All
+countries" row.
+
+The tests check that every exported value equals the recalculated cell it
+came from, that the call list agrees with the SQL scores, that the JSON in the
+page is the same as `data.json`, that the page was made from the committed
+workbook (its SHA-256 fingerprint is recorded in the JSON), and that the
+download link points at a file that exists. A last test opens the page from
+disk in headless Chrome and reads the tables it drew.
+
 ## How the formulas are tested without Excel
 
 openpyxl writes formulas but cannot calculate them. The tests open the workbook

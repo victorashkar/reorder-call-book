@@ -81,3 +81,8 @@ All notable changes to this project are listed here.
   2012-11-30 for the committed book). The Account Lookup ID is a drop-down
   of the call list; another ID warns but can be kept. Conditional formatting
   shades OVERDUE rows on the Call List and shows FAIL on Checks in red.
+- New `callbook preview` command and a committed static page, `site/index.html`:
+  the recalculated Call List, Summary, Backtest and Checks values as tables
+  (also saved as `site/data.json`), a note on the threshold the flags use, and
+  a link to download `artifacts/reorder-call-book.xlsx`. It opens from disk
+  with no server.
