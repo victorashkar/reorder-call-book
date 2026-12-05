@@ -94,3 +94,36 @@ jobs:
 
       - name: Benchmark the build on the committed extract
         run: callbook bench --source data/extract/online_retail_ii_extract.csv --runs 3 --recalc
+
+  # Optional: a failure here (for example a Playwright download problem) does not fail the run.
+  preview-capture:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package with Playwright and Pillow
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,capture]"
+          python -m playwright install --with-deps chromium
+
+      - name: Compare a fresh capture with the committed record
+        run: python scripts/capture_preview.py --check
+
+      - name: Run the capture tests, including the fresh capture
+        run: pytest -v tests/test_preview_capture.py
+
+      - name: Capture the screenshot and GIF again
+        run: python scripts/capture_preview.py --out preview-capture
+
+      - name: Upload the fresh screenshot and GIF
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-screenshot-and-gif
+          path: preview-capture/
+          if-no-files-found: error
