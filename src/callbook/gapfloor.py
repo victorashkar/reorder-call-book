@@ -34,8 +34,7 @@ import duckdb
 
 from .backtest import (DEFAULT_WINDOW_DAYS, FLAT_RULE_DAYS, CutoffComparison, RuleScore,
                        account_rows, compare_rules, pool, run_backtest)
-from .cadence import DEFAULT_MIN_ORDERS
-from .workbook import DEFAULT_THRESHOLD
+from .cadence import DEFAULT_MIN_ORDERS, DEFAULT_THRESHOLD
 
 FLOORS = (0, 3, 7, 10, 14, 21, 28)
 

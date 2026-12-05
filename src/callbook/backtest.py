@@ -31,9 +31,8 @@ from dataclasses import dataclass
 
 import duckdb
 
-from .cadence import DEFAULT_MIN_GAP, DEFAULT_MIN_ORDERS, score
+from .cadence import DEFAULT_MIN_GAP, DEFAULT_MIN_ORDERS, DEFAULT_THRESHOLD, score
 from .clean import clean
-from .workbook import DEFAULT_THRESHOLD
 
 DEFAULT_WINDOW_DAYS = 90
 FIRST_CUTOFF = dt.date(2010, 6, 30)

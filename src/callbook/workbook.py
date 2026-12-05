@@ -12,7 +12,6 @@ import datetime as dt
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from openpyxl import Workbook
 from openpyxl.formatting.rule import CellIsRule, FormulaRule
@@ -23,15 +22,12 @@ from openpyxl.worksheet.datavalidation import DataValidation
 
 from . import __version__
 from .backtest_sheet import BacktestRow, BacktestSettings, add_backtest_sheet
-from .sensitivity_sheet import add_sensitivity_sheet
-
-if TYPE_CHECKING:  # sensitivity imports backtest, which imports this module
-    from .sensitivity import SensitivityResult
+from .cadence import DEFAULT_THRESHOLD
 from .charts import add_charts_sheet
 from .owners import ALL_OWNERS, OWNER_LABEL, OWNERS, owner_for
 from .pivot import PivotSpec, add_pivot
-
-DEFAULT_THRESHOLD = 2.0
+from .sensitivity import SensitivityResult
+from .sensitivity_sheet import add_sensitivity_sheet
 
 HEADER_FONT = Font(bold=True, color="FFFFFF")
 HEADER_FILL = PatternFill("solid", fgColor="305496")
