@@ -74,6 +74,9 @@ in a workbook the team can open, filter and trust.
 8. **Check** by recalculating the workbook in headless LibreOffice and comparing
    its formula results with SQL and plain Python.
 
+9. **Preview** the recalculated Call List, Summary, Backtest and Checks as a
+   static web page, `site/index.html`, for readers without Excel.
+
 `docs/HOW_IT_WORKS.md` explains the rule and works one real account by hand.
 
 ## Architecture
@@ -94,6 +97,7 @@ flowchart LR
     WB --> XLSX[artifacts/reorder-call-book.xlsx]
     XLSX -->|recalc.py: LibreOffice headless| VALS[recalculated values]
     VALS --> TESTS[pytest: compare with SQL and Python]
+    VALS -->|callbook preview| SITE[preview.py<br/>site/data.json + site/index.html<br/>download link to the .xlsx]
     LOAD -->|callbook backtest| BT[backtest.py<br/>per month-end cutoff:<br/>clean + cadence on lines<br/>up to the cutoff only]
     BT --> BTOUT[flags and next-90-day<br/>outcome per account]
     BT -->|callbook build| BS[backtest_sheet.py<br/>rows per cutoff, rate formulas,<br/>precision line chart]
@@ -124,8 +128,9 @@ flowchart LR
 | `sensitivity.py` | run the backtest once per window, build the flagged list at each threshold, compare it with a same-length list of the longest-silent accounts, write the grid to CSV |
 | `sensitivity_sheet.py` | write the Sensitivity sheet: one row per threshold and window, rates as formulas, three threshold-by-window grids read back with `SUMIFS` |
 | `gapfloor.py` | run the backtest once and rescore it at each floor on the usual gap; write the sweep to CSV |
+| `preview.py` | read four sheets of the recalculated workbook into `site/data.json` and write `site/index.html`, which embeds the same JSON and links the workbook |
 | `bench.py` | time each stage |
-| `cli.py` | `callbook fetch / extract / build / check / chart-png / backtest / bench` |
+| `cli.py` | `callbook fetch / extract / build / check / chart-png / preview / backtest / bench` |
 
 ## Results
 
@@ -279,6 +284,34 @@ without refusing, on any other ID. Conditional formatting shades the 775
 OVERDUE rows of the Call List (rows 5 to 779 as built) and shows any FAIL on
 Checks in red. The tests read these rules back from the file, and again from the
 copy LibreOffice saves.
+
+### Preview page
+
+`site/index.html` shows the committed workbook to anyone without Excel. `callbook
+preview` recalculates the workbook in LibreOffice, reads the Call List (all
+3,154 rows), the Summary (both blocks), the Backtest (16 cutoffs and the
+pooled row) and the Checks (14 rows and "All checks") from the recalculated
+copy, and writes them to `site/data.json` (322 KB). The page carries the same
+JSON inline and draws the tables with plain JavaScript, so it opens from disk
+(file://) with no server and nothing loaded from the network; browsers block
+`fetch()` of a local file, which is why the data is not read from
+`data.json` at run time. The Call List starts at 50 rows, with a switch for
+overdue accounts only. A note gives the settings the flags were calculated
+with (threshold 2, usual gap floor 14 days, as of 2011-12-09) and says the
+page does not recalculate. A button downloads the workbook through the
+relative link `../artifacts/reorder-call-book.xlsx`. The JSON records the
+workbook's SHA-256, so a test can tell when the page is older than the
+workbook.
+
+Tests compare every exported row with the cells read back from the
+recalculated copy and the call list with the SQL scores (extract), check the
+committed `data.json` against a fresh recalculation of the committed workbook,
+and open the committed page from a file:// URL in headless Chrome: it draws
+"3,154 scored accounts; 775 OVERDUE; revenue at risk GBP 480,186.03", 50 call
+list rows, 43 Summary rows per block (header, 41 countries, total), 18
+Backtest rows and 15 Checks rows with "All checks: PASS". `callbook preview`
+on the full workbook took 12.4 s on the machine below, most of it the
+LibreOffice recalculation.
 
 `callbook bench --runs 5 --recalc` (Apple M3 Ultra, Python 3.12.14, DuckDB 2.0.1, openpyxl 3.1.5,
 median of 5 runs):
@@ -615,6 +648,7 @@ callbook fetch            # download the full dataset (about 45 MB) to data/raw/
 callbook build            # full data -> artifacts/reorder-call-book.xlsx
 callbook check            # recalculate in LibreOffice and print the Checks sheet
 callbook chart-png --out charts.png   # render the Charts sheet to PNG with LibreOffice
+callbook preview          # recalculate and write site/data.json and site/index.html
 callbook backtest         # month-end cutoffs 2010-06-30 .. 2011-09-30, 90-day window
 callbook backtest --sensitivity   # thresholds 1.5-3 x windows 60/90/120 -> artifacts/backtest-sensitivity.csv
 callbook backtest --floors        # usual gap floors 0-28 days -> artifacts/backtest-gap-floor.csv
@@ -628,6 +662,9 @@ Options for `build`: `--as-of YYYY-MM-DD`, `--threshold 2.0`, `--min-orders 3`,
 (leave the Backtest and Sensitivity sheets out), `--no-sensitivity` (leave
 only the Sensitivity sheet out). With `--as-of`, the Backtest sheet's cutoffs
 stop at the last month-end on or before that date.
+Options for `preview`: a workbook path (default the committed one), `--site DIR`
+(default `site`), `--recalculated FILE` to reuse a copy LibreOffice has
+already recalculated. Open `site/index.html` in a browser straight from disk.
 Options for `backtest`: `--first` and `--last` (cutoff months), `--window 90`,
 `--threshold`, `--min-orders`, `--min-gap 14`, `--flat-days 90` (the flat rule it is compared
 with), and `--accounts-out FILE.csv` for one row per account per cutoff.
@@ -641,9 +678,12 @@ With `--floors` (optionally a list such as `--floors 0,7,14`; the default is
 The recalculation tests and `callbook check` need LibreOffice 24.8 or newer
 (XLOOKUP support), as `soffice` on the PATH or in the `SOFFICE` environment
 variable. Without it those tests are skipped locally; CI installs a pinned
-LibreOffice and requires them. CI also builds a book from the committed
-extract, renders its Charts, Backtest and Sensitivity sheets with
-`callbook chart-png`, uploads the PNGs as a build artifact, and runs the
+LibreOffice and requires them. The test that opens the preview page in a browser
+needs Chrome or Chromium (on the PATH, or in the `CHROME` environment
+variable) and is skipped without it; GitHub's Ubuntu runners include Chrome. CI also builds a book from the committed
+extract, writes its preview page with `callbook preview`, renders its Charts,
+Backtest and Sensitivity sheets with `callbook chart-png`, uploads the PNGs as
+a build artifact, and runs the
 sensitivity grid and the gap-floor sweep on the extract.
 
 ## Limitations
@@ -707,6 +747,12 @@ sensitivity grid and the gap-floor sweep on the extract.
 - Data validation only checks typed values: pasting over a validated cell
   gets around it. The validation and formatting rules are checked in the file
   and in LibreOffice, not yet by hand in desktop Excel.
+- The preview page is a snapshot of the committed workbook at threshold 2; it
+  does not recalculate, and it is rebuilt by hand with `callbook preview` when
+  the workbook changes (a test fails if it is out of date). Its download link
+  is relative, so it works where `site/` and `artifacts/` sit side by side, as
+  in the repository; the page is not published anywhere yet. It shows four of
+  the eleven sheets.
 - The pivot's source is the fixed range `Data!A1:E25432`. Rows added below it
   are not picked up by a refresh unless the source range is changed.
 
