@@ -87,33 +87,54 @@ in a workbook the team can open, filter and trust.
 
 ## Architecture
 
+Each box names the module that does the step. Arrows labelled with a command
+are started by that `callbook` subcommand; unlabelled arrows run inside
+`callbook build`.
+
 ```mermaid
-flowchart LR
-    UCI[(UCI Online Retail II zip)] -->|callbook fetch| RAW[data/raw CSV + manifest<br/>not committed]
-    RAW -->|callbook extract| EXT[data/extract CSV<br/>committed, 18,905 lines]
+flowchart TD
+    UCI[(UCI Online Retail II zip)] -->|callbook fetch| RAW[fetch.py<br/>data/raw CSV + manifest<br/>not committed]
+    RAW -->|callbook extract| EXT[extract.py<br/>data/extract CSV<br/>committed, 18,905 lines]
     RAW --> LOAD
-    EXT --> LOAD[sqlrun: load raw_lines]
-    LOAD --> CLEAN[clean.sql<br/>one reason per dropped line]
-    CLEAN --> CAD[cadence.sql<br/>median gap, overdue ratio,<br/>12-month revenue]
-    CAD --> PIPE[pipeline: gather inputs,<br/>call order, expected totals]
-    PIPE --> WB[workbook.py<br/>formulas, named ranges, checks]
-    PIPE --> PV[pivot.py<br/>pivot cache + table parts]
-    PV --> WB
-    CH[charts.py<br/>line + bar charts<br/>over Summary cells] --> WB
-    WB --> XLSX[artifacts/reorder-call-book.xlsx]
-    XLSX -->|recalc.py: LibreOffice headless| VALS[recalculated values]
-    VALS --> TESTS[pytest: compare with SQL and Python]
-    VALS -->|callbook preview| SITE[preview.py<br/>site/data.json + site/index.html<br/>download link to the .xlsx]
-    LOAD -->|callbook backtest| BT[backtest.py<br/>per month-end cutoff:<br/>clean + cadence on lines<br/>up to the cutoff only]
-    BT --> BTOUT[flags and next-90-day<br/>outcome per account]
-    BT -->|callbook build| BS[backtest_sheet.py<br/>rows per cutoff, rate formulas,<br/>precision line chart]
-    BS --> WB
-    BT -->|callbook backtest --sensitivity| SENS[sensitivity.py<br/>4 thresholds x 3 windows,<br/>pooled on the same cutoffs]
+    EXT --> LOAD[sqlrun.py<br/>load raw_lines as text]
+
+    subgraph CLEAN [clean.py + sql/clean.sql]
+        RULES[step 1: one rule reason per line<br/>overlap, no customer, non-product,<br/>non-positive, duplicate]
+        NET[step 2: cancellations netting<br/>take units back from the same customer's<br/>earlier lines of the item, newest first]
+        RULES --> NET
+    end
+    LOAD --> RULES
+    NET --> CL[clean_lines<br/>kept + every reason = raw count]
+    CL --> CAD[cadence.py + sql/cadence.sql<br/>order days, median gap with 14-day floor,<br/>overdue ratio, 12-month revenue]
+    CAD --> PIPE[pipeline.py<br/>call order, expected totals]
+
+    LOAD --> BT[backtest.py<br/>16 month-end cutoffs: clean + cadence<br/>on lines up to each cutoff only]
+    BT --> PIPE
+    BT -->|callbook backtest --sensitivity| SENS[sensitivity.py<br/>4 thresholds x 3 windows]
+    SENS --> PIPE
     SENS --> SCSV[artifacts/backtest-sensitivity.csv]
-    SENS -->|callbook build| SS[sensitivity_sheet.py<br/>counts, rate formulas,<br/>SUMIFS grids]
-    SS --> WB
-    BT -->|callbook backtest --floors| GF[gapfloor.py<br/>7 floors on the usual gap,<br/>one backtest rescored]
+    BT -->|callbook backtest --floors| GF[gapfloor.py<br/>7 floors on the usual gap]
     GF --> GCSV[artifacts/backtest-gap-floor.csv]
+
+    subgraph BOOK [artifacts/reorder-call-book.xlsx]
+        WB[workbook.py<br/>Notes, Assumptions, Call List,<br/>Account Lookup, Summary, Data, Checks]
+        OWN[owners.py<br/>synthetic owner per account] --> WB
+        PV[pivot.py<br/>Pivot sheet: cache + table parts]
+        CH[charts.py<br/>Charts sheet: line + bar<br/>over Summary cells]
+        BS[backtest_sheet.py<br/>Backtest sheet + precision chart]
+        SS[sensitivity_sheet.py<br/>Sensitivity sheet]
+    end
+    PIPE --> WB
+    PIPE --> PV
+    PIPE --> CH
+    PIPE --> BS
+    PIPE --> SS
+
+    BOOK -->|callbook excel-check| XC[xlsxcheck.py<br/>package rules desktop Excel enforces]
+    BOOK -->|callbook check| RC[recalc.py<br/>LibreOffice headless recalculation]
+    RC --> TESTS[pytest: compare with SQL and Python]
+    RC -->|callbook preview| SITE[preview.py<br/>site/data.json + site/index.html]
+    PIPE -.->|callbook bench| BEN[bench.py<br/>times each stage,<br/>artifacts/bench.json]
 ```
 
 | Module | One job |
@@ -121,7 +142,7 @@ flowchart LR
 | `fetch.py` | download, checksum, flatten the source workbook to CSV |
 | `extract.py` | cut the hash-sampled extract committed for offline tests |
 | `sqlrun.py` | open DuckDB, load the raw CSV as text, run packaged `.sql` files |
-| `clean.py` + `sql/clean.sql` | classify every line; report counts that reconcile |
+| `clean.py` + `sql/clean.sql` | give every line one rule reason or keep it, then net cancellations against the same customer's earlier lines of the item, newest first; report counts that reconcile |
 | `cadence.py` + `sql/cadence.sql` | per-account rhythm as of a cutoff, no later orders used; the ratio divides by MAX(median gap, floor) |
 | `pipeline.py` | run the steps and gather the workbook inputs |
 | `owners.py` | assign each account a synthetic owner by a hash of its customer ID |
@@ -137,6 +158,7 @@ flowchart LR
 | `preview.py` | read four sheets of the recalculated workbook into `site/data.json` and write `site/index.html`, which embeds the same JSON and links the workbook |
 | `xlsxcheck.py` | read the XML inside the .xlsx and check it against rules desktop Excel enforces: content types, links between parts, names, `_xlfn.` prefixes, pivot cache links and counts |
 | `bench.py` | time each build stage (backtest, sensitivity grid and pivot included), write `artifacts/bench.json`, render the README benchmark table from it |
+| `__init__.py` | package docstring and `__version__` |
 | `cli.py` | `callbook fetch / extract / build / check / excel-check / chart-png / preview / backtest / bench` |
 
 ## Results
