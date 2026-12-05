@@ -168,3 +168,9 @@ def test_next_steps_are_the_open_roadmap_items():
     # The desktop Excel checks are the open part of items 4, 5, 8 and 15.
     assert "docs/EXCEL_CHECKLIST.md" in steps and "not yet checked by hand" in roadmap
 
+
+def test_how_it_works_quotes_the_same_median_example():
+    text = (REPO / "docs" / "HOW_IT_WORKS.md").read_text()
+    for fact in ("customer 18251", "median of 24 days", "358 days", "average to 90",
+                 "3.6 usual gaps", "(0.97)", "683 accounts instead of 775"):
+        assert fact in text, fact
