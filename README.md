@@ -251,6 +251,26 @@ the workbook" below. Separately, all 1,025 recalculated Summary revenue cells an
 41 call-list-by-country rows were compared with DuckDB `GROUP BY` totals on the
 full data and matched to the penny.
 
+Account Lookup shows the chosen account's last 12 months under its call-list
+row: 12 month rows from `EDATE(WindowStart,0)` to `EDATE(WindowStart,11)`
+(January to December 2011 as of 2011-12-09), each with `SUMIFS` order days and
+revenue over the Data sheet, and a total. Rank and synthetic owner come from the
+Call List by `XLOOKUP`. In recalculated copies of the committed workbook, two
+real accounts were compared month by month with a DuckDB query that counts
+distinct order dates and sums revenue straight from the clean lines; all 24
+rows matched:
+
+| Customer | Rank | Owner (synthetic) | Order days, 12 months | Revenue, 12 months (GBP) | Busiest month |
+|---|---:|---|---:|---:|---|
+| 16029 | 1 | Ana Brightwater | 34 | 47,347.41 | Oct 2011, 5 days, 13,290.24 |
+| 14911 | 2,921 | Bram Oakley | 119 | 122,444.28 | Nov 2011, 20 days, 21,808.25 |
+
+Customer 16029's December row is 0: its last order was on 1 November 2011,
+38 days before the as-of date. Each 12-month total equals the account's
+"Revenue last 12 months" on the Call List. Customer ID 99999, which is not in
+the data, shows "not on call list" for status, rank, country and owner, and 0
+in all 12 months.
+
 `callbook bench --runs 5 --recalc` (Apple M3 Ultra, Python 3.12.14, DuckDB 2.0.1, openpyxl 3.1.5,
 median of 5 runs):
 

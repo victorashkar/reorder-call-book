@@ -70,3 +70,8 @@ All notable changes to this project are listed here.
   14 days captures the most non-returning revenue (42.2% against 41.8% with
   no floor) and lifts the cadence rule's pooled precision from 55.6% to 56.3%;
   the flat rule is still more precise (62.8%).
+- Account Lookup shows the chosen account's last 12 months: one row per month
+  from `WindowStart` (`EDATE`), with order days and revenue as `SUMIFS` over
+  the Data sheet, and a 12-month total. A status cell next to the ID says
+  "on call list" or "not on call list", and an unknown ID's owner now reads
+  "not on call list" instead of blank.

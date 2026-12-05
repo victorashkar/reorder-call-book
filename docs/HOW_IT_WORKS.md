@@ -148,7 +148,7 @@ same-day reorder cannot create a gap of 0 days.
 | Notes | Source, licence, cleaning counts, what the data is not | |
 | Assumptions | As-of date and overdue threshold (yellow cells you can change) | Named ranges `AsOfDate`, `OverdueThreshold`, `WindowStart` (an `EDATE` formula) |
 | Call List | One row per scored account, overdue accounts first by revenue, with a synthetic owner | Live formulas: `=AsOfDate-E5`, `=G5/F5`, `=IF(H5>=OverdueThreshold,"OVERDUE","")`, `SUMIFS` over the Data sheet, `COUNTIF` and `SUM` totals; an owner filter (drop-down) with `COUNTIFS` and `SUMIFS` per owner; AutoFilter on every column |
-| Account Lookup | Type a customer ID, see its row, including its synthetic owner | `XLOOKUP` on the call list, `SUMIFS` on Data |
+| Account Lookup | Type a customer ID, see its call-list row (rank, synthetic owner) and its last 12 months | `XLOOKUP` on the call list; 12 months from `EDATE(WindowStart,0..11)` with `SUMIFS` order days and revenue on Data |
 | Summary | Revenue by country and month; the call list by country (accounts, overdue, revenue at risk) | `SUMIFS` and `COUNTIFS` over named ranges; grand total named `SummaryRevenueTotal` |
 | Pivot | The same revenue by country and month, as a native pivot table | Pivot cache over the whole Data range, refreshed when the file opens; country in Rows, month in Columns, Sum of Revenue in Values |
 | Charts | Revenue by month (line) and revenue at risk by country (bar) | Native Excel charts whose series point at Summary formula cells |
@@ -315,6 +315,37 @@ and 77 leaves 2, so the owner is **Cleo Marsh**.
 On the Call List, choose an owner in the yellow "Owner filter" cell to see that
 owner's overdue count and revenue at risk; "All" shows the whole list. The
 AutoFilter arrow on the owner column hides the other owners' rows.
+
+## Looking up one account (the Account Lookup sheet)
+
+A rep about to call an account wants two things: where it stands on the list,
+and what it has been buying lately. Type the customer ID in the yellow cell.
+
+The top half copies the account's row from the Call List with `XLOOKUP`: rank,
+country, synthetic owner, usual gap, days since last order, overdue ratio, flag
+and revenue in the last 12 months. The cell next to the ID says "on call list"
+or "not on call list".
+
+The bottom half is a 12-row month table. The first month is `WindowStart` on
+the Assumptions sheet (the as-of month and the 11 before it start there), and
+each row below adds one month with `EDATE(WindowStart, n)`, so the last row is
+the as-of month. For each month, `SUMIFS` adds up the Data rows with this
+customer ID and this month: order days in one column, revenue in the other.
+Change the as-of date and the months move with it.
+
+By hand for customer 16029, first on the full-data list. As of 9 December 2011
+the window starts on 1 January 2011. The account ordered every month from
+January to November (34 order days, GBP 47,347.41), with its biggest month in
+October (5 order days, GBP 13,290.24). Its last order was on 1 November:
+9 December minus 38 days is 1 November, which is why November shows 1 order day
+and December shows 0. The 12 revenue rows add up to GBP 47,347.41, the same as
+its "Revenue last 12 months" on the Call List, because both cover the same
+window. The tests check every row against a separate DuckDB query.
+
+An ID that is not on the list (for example 99999) shows "not on call list" for
+status, rank, country and owner, and 0 in every month. An account that is in
+the data but has fewer than 3 order days is also "not on call list", but its
+months still show what it bought.
 
 ## Testing the rule on the past (the backtest)
 
