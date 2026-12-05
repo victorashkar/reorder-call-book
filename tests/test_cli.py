@@ -113,9 +113,14 @@ def test_backtest_command_on_the_extract(tmp_path, capsys):
                  "--last", "2011-09-30", "--accounts-out", str(out)]) == 0
     text = capsys.readouterr().out
     assert "window 90 days, threshold 2.0, min orders 3, data ends 2011-12-08" in text
-    rows = [l for l in text.splitlines() if l[:4] == "2011"]
+    first, second = text.split("cadence rule (top N")
+    rows = [l for l in first.splitlines() if l[:4] == "2011"]
     assert [r[:10] for r in rows] == ["2011-07-31", "2011-08-31", "2011-09-30"]
     assert "window runs past the data" in rows[-1] and "past" not in rows[0]
+    assert "vs flat rule (90+ days since last order)" in text
+    compared = [l for l in second.splitlines() if l[:4] == "2011"]
+    assert [r[:10] for r in compared] == ["2011-07-31", "2011-08-31", "2011-09-30"]
+    assert "(2 cutoffs with a full window)" in text.splitlines()[-2]
     lines = out.read_text().splitlines()
     assert lines[0].startswith("cutoff,customer_id,orders,last_order")
     accounts = [int(r.split()[2]) for r in rows]
