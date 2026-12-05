@@ -2,6 +2,7 @@
 CHANGELOG.md heading, `callbook --version` and the Notes sheet."""
 
 import datetime as dt
+import json
 import re
 
 import pytest
@@ -79,3 +80,15 @@ def test_notes_sheet_shows_the_version(tmp_path):
     assert ws["A3"].value == "Version"
     assert ws["B3"].value.startswith(f"reorder-call-book {_pyproject_version()}. ")
     assert "CHANGELOG.md" in ws["B3"].value
+
+
+def test_committed_workbook_was_built_by_this_version():
+    """The release ships a book built by itself: the build record and the Notes sheet of
+    artifacts/reorder-call-book.xlsx name the current version."""
+    artifact = REPO / "artifacts" / "reorder-call-book.xlsx"
+    record = json.loads(artifact.with_name("reorder-call-book.build.json").read_text())
+    assert record["callbook_version"] == _pyproject_version()
+    notes = load_workbook(artifact, read_only=True)["Notes"]
+    assert [c.value for c in next(notes.iter_rows(min_row=3, max_row=3, max_col=2))] == [
+        "Version", f"reorder-call-book {_pyproject_version()}. CHANGELOG.md in the repository lists "
+                   "what changed in each version."]
