@@ -8,7 +8,7 @@ from openpyxl import load_workbook
 from callbook.cadence import score
 from callbook.clean import clean
 from callbook.pipeline import build, gather_inputs
-from callbook.workbook import CALL_FIRST_ROW, Account, AccountMonth, BookInputs, write_book
+from callbook.workbook import CALL_FIRST_ROW, HISTORY_HEADER_ROW, Account, AccountMonth, BookInputs, write_book
 from conftest import EXTRACT_CSV, line
 
 
@@ -70,6 +70,21 @@ def test_lookup_uses_xlookup_with_excel_prefix(built):
     assert len(xl) == 10
     # Without the _xlfn. prefix desktop Excel shows #NAME? for newer functions.
     assert all("_xlfn.XLOOKUP(" in f for f in xl)
+
+
+def test_lookup_history_is_twelve_edate_months_of_sumifs(built):
+    _, wb = built
+    ws = wb["Account Lookup"]
+    first = HISTORY_HEADER_ROW + 1
+    assert [ws.cell(row=HISTORY_HEADER_ROW, column=c).value for c in (1, 2, 3)] == [
+        "Month", "Order days", "Revenue (GBP)"]
+    assert [ws.cell(row=first + i, column=1).value for i in range(12)] == [
+        f"=EDATE(WindowStart,{i})" for i in range(12)]
+    assert ws[f"B{first}"].value == f"=SUMIFS(DataOrderDays,DataCustomer,LookupCustomer,DataMonth,$A{first})"
+    assert ws[f"C{first + 11}"].value == (
+        f"=SUMIFS(DataRevenue,DataCustomer,LookupCustomer,DataMonth,$A{first + 11})")
+    assert ws[f"C{first + 12}"].value == f"=SUM(C{first}:C{first + 11})"
+    assert _ref(wb, "LookupHistRevenue") == ("Account Lookup", f"$C${first}:$C${first + 11}")
 
 
 def test_call_order_puts_overdue_first_by_revenue(raw_con):

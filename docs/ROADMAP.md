@@ -17,7 +17,7 @@ The rest of `docs/DESIGN.md` is built one pull request at a time, in this order:
 8. Backtest sheet and chart in the workbook. Done; drawing in desktop Excel not yet checked by hand.
 9. Sensitivity of the backtest to threshold and window length. Done; the flat rule stays more precise and the cadence rule captures more revenue at all 12 settings.
 10. A floor on the usual gap for very short-cycle accounts. Done; 14 days, chosen by a backtest of seven floors, captures the most lost revenue and lifts precision slightly.
-11. Account Lookup with a 12-month history.
+11. Account Lookup with a 12-month history. Done; two real accounts match a DuckDB query month by month.
 12. Data validation and conditional formatting.
 13. Static preview page with a download link.
 14. Headless-browser screenshot and GIF of the preview page.
