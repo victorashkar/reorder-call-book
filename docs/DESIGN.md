@@ -58,6 +58,7 @@ library; UI: spreadsheet; stack: Microsoft Excel (.xlsx: XLOOKUP, SUMIFS, named 
 - Backtest leakage test: adding orders after a cutoff does not change that cutoff's flags
 - Cleaning reason counts plus kept rows equal input rows
 - Every sheet showing the synthetic owner column carries the synthetic label
+- Data validation (threshold 1 to 10, as-of date range, lookup ID list) and conditional formatting (OVERDUE rows, FAIL checks) read back from the file, with their ranges and formulas
 
 ## Demo
 Open artifacts/reorder-call-book.xlsx. The Call List shows accounts ranked by revenue at risk, each with its usual gap and how far past it they are. Type an account ID in Account Lookup to see its history through XLOOKUP. Change the overdue threshold and watch the flags and totals move. Refresh the native pivot, and show the Checks sheet and the Backtest sheet comparing the two rules. The static page previews these sheets and offers the download. The screenshot is the Call List beside the backtest chart. Pivot refresh behaviour in desktop Excel should be confirmed by hand and not claimed until it has been.

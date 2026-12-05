@@ -271,6 +271,15 @@ Customer 16029's December row is 0: its last order was on 1 November 2011,
 the data, shows "not on call list" for status, rank, country and owner, and 0
 in all 12 months.
 
+The yellow input cells have data validation. The overdue threshold accepts
+1 to 10. The as-of date accepts 2011-12-09 (where the data stops) to
+2012-11-30, the last date whose 12-month window still reaches December 2011.
+The Account Lookup ID is a drop-down of the 3,154 call-list IDs and warns,
+without refusing, on any other ID. Conditional formatting shades the 775
+OVERDUE rows of the Call List (rows 5 to 779 as built) and shows any FAIL on
+Checks in red. The tests read these rules back from the file, and again from the
+copy LibreOffice saves.
+
 `callbook bench --runs 5 --recalc` (Apple M3 Ultra, Python 3.12.14, DuckDB 2.0.1, openpyxl 3.1.5,
 median of 5 runs):
 
@@ -695,6 +704,9 @@ sensitivity grid and the gap-floor sweep on the extract.
   LibreOffice draws it as shown above.
 - The bar chart lists all 41 countries in Summary order, not sorted by revenue
   at risk, and the United Kingdom's bar dwarfs the rest.
+- Data validation only checks typed values: pasting over a validated cell
+  gets around it. The validation and formatting rules are checked in the file
+  and in LibreOffice, not yet by hand in desktop Excel.
 - The pivot's source is the fixed range `Data!A1:E25432`. Rows added below it
   are not picked up by a refresh unless the source range is changed.
 

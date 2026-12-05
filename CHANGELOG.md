@@ -75,3 +75,9 @@ All notable changes to this project are listed here.
   the Data sheet, and a 12-month total. A status cell next to the ID says
   "on call list" or "not on call list", and an unknown ID's owner now reads
   "not on call list" instead of blank.
+- The yellow input cells are guarded by data validation: the overdue threshold
+  takes a number from 1 to 10, and the as-of date a date from the build's
+  as-of date to the end of the month 11 months later (2011-12-09 to
+  2012-11-30 for the committed book). The Account Lookup ID is a drop-down
+  of the call list; another ID warns but can be kept. Conditional formatting
+  shades OVERDUE rows on the Call List and shows FAIL on Checks in red.

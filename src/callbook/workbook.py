@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from openpyxl import Workbook
+from openpyxl.formatting.rule import CellIsRule, FormulaRule
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.workbook.defined_name import DefinedName
@@ -38,6 +39,31 @@ DATE_FMT = "yyyy-mm-dd"
 MONEY_FMT = "#,##0.00"
 
 CALL_FIRST_ROW = 5  # header on row 4
+
+# Guard rails on the yellow input cells.
+THRESHOLD_MIN, THRESHOLD_MAX = 1.0, 10.0
+# Excel's built-in "light red fill with dark red text", used for OVERDUE rows and FAIL checks.
+FLAG_FILL = PatternFill("solid", fgColor="FFC7CE", bgColor="FFC7CE")
+FLAG_FONT = Font(color="9C0006")
+FAIL_FONT = Font(color="9C0006", bold=True)
+
+
+def as_of_bounds(as_of: dt.date) -> tuple[dt.date, dt.date]:
+    """The as-of dates the workbook accepts without a rebuild.
+
+    Earliest: the build's own as-of date. The Data sheet and each account's last
+    order were cut at that date, so an earlier date would give negative days since
+    last order. Latest: the last day of the month 11 months later, the last as-of
+    date whose trailing 12-month window (WindowStart) still contains the build's
+    as-of month; after that the window holds no Data rows and every revenue is 0.
+    """
+    y, m = divmod(as_of.month - 1 + 12, 12)  # first day of the month 12 months later
+    first_after = dt.date(as_of.year + y, m + 1, 1)
+    return as_of, first_after - dt.timedelta(days=1)
+
+
+def _excel_date(d: dt.date) -> str:
+    return f"DATE({d.year},{d.month},{d.day})"
 
 
 @dataclass(frozen=True)
@@ -126,9 +152,11 @@ def _assumptions_sheet(wb: Workbook, inputs: BookInputs) -> None:
     ws.column_dimensions["C"].width = 80
     rows = [
         ("As-of date", inputs.as_of, DATE_FMT, "AsOfDate", True,
-         "Days since last order are counted to this date."),
+         "Days since last order are counted to this date. Accepted: the build's as-of date "
+         "to the end of the month 11 months later (the trailing window must reach the data)."),
         ("Overdue threshold (x usual gap)", inputs.threshold, "0.00", "OverdueThreshold", True,
-         "An account is OVERDUE when days since last order / MAX(usual gap, minimum usual gap) >= this."),
+         "An account is OVERDUE when days since last order / MAX(usual gap, minimum usual gap) >= this. "
+         "Accepted: 1 to 10."),
         ("Minimum usual gap (days)", inputs.min_gap, "0", "MinGap", True,
          "Floor on the usual gap, so an account that orders every 2-3 days is not flagged "
          "after a few quiet days. 0 = no floor. Default chosen from the gap-floor backtest."),
@@ -146,6 +174,34 @@ def _assumptions_sheet(wb: Workbook, inputs: BookInputs) -> None:
             cell.fill = INPUT_FILL
         ws.cell(row=r, column=3, value=note)
         _name(wb, name, ws.title, f"$B${r}")
+    _assumption_validations(ws, inputs)
+
+
+def _assumption_validations(ws, inputs: BookInputs) -> None:
+    """Reject an as-of date outside the data's reach and a threshold outside 1 to 10."""
+    earliest, latest = as_of_bounds(inputs.as_of)
+    as_of = DataValidation(
+        type="date", operator="between", formula1=_excel_date(earliest), formula2=_excel_date(latest),
+        allow_blank=False, showErrorMessage=True, showInputMessage=True, errorStyle="stop",
+        errorTitle="As-of date out of range",
+        error=(f"Enter a date from {earliest.isoformat()} to {latest.isoformat()}. The data stops at "
+               f"{earliest.isoformat()}; for an earlier date, rebuild with callbook build --as-of."),
+        promptTitle="As-of date",
+        prompt=f"A date from {earliest.isoformat()} to {latest.isoformat()}.",
+    )
+    as_of.add("B3")
+    threshold = DataValidation(
+        type="decimal", operator="between", formula1=str(THRESHOLD_MIN), formula2=str(THRESHOLD_MAX),
+        allow_blank=False, showErrorMessage=True, showInputMessage=True, errorStyle="stop",
+        errorTitle="Threshold out of range",
+        error=("Enter a number from 1 to 10. Below 1 an account is flagged before its usual gap "
+               "has passed."),
+        promptTitle="Overdue threshold",
+        prompt="A number from 1 to 10 (times the usual gap). Default 2.",
+    )
+    threshold.add("B4")
+    ws.add_data_validation(as_of)
+    ws.add_data_validation(threshold)
 
 
 DATA_HEADERS = ["Customer ID", "Month", "Order days", "Revenue (GBP)", "Country"]
@@ -242,6 +298,11 @@ def _call_list_sheet(wb: Workbook, inputs: BookInputs) -> int:
             _name(wb, name, ws.title, f"${letter}${CALL_FIRST_ROW}:${letter}${last}")
     ws.freeze_panes = f"C{CALL_FIRST_ROW}"
     ws.auto_filter.ref = f"A4:{CALL_LAST_COL}{last}"
+    if inputs.accounts:
+        # Shade the whole row of every OVERDUE account; it follows the threshold.
+        ws.conditional_formatting.add(
+            f"A{CALL_FIRST_ROW}:{CALL_LAST_COL}{last}",
+            FormulaRule(formula=[f'$I{CALL_FIRST_ROW}="OVERDUE"'], fill=FLAG_FILL, font=FLAG_FONT))
     return last
 
 
@@ -273,6 +334,20 @@ def _lookup_sheet(wb: Workbook, inputs: BookInputs, call_last: int) -> None:
     ws["B3"] = inputs.accounts[0].customer_id if inputs.accounts else None
     ws["B3"].fill = INPUT_FILL
     _name(wb, "LookupCustomer", ws.title, "$B$3")
+    if inputs.accounts:
+        # A dropdown of the call list, in call order. An ID that is not on it only
+        # warns, because the history below still works for accounts left off the list.
+        ids = DataValidation(
+            type="list", formula1="CallCustomer", allow_blank=False,
+            showErrorMessage=True, showInputMessage=True, errorStyle="warning",
+            errorTitle="Not on the call list",
+            error=("This customer ID is not on the call list. Choose Yes to look it up anyway: "
+                   "the 12-month history still reads the Data sheet."),
+            promptTitle="Customer ID",
+            prompt="Pick an account from the call list (overdue first) or type a customer ID.",
+        )
+        ids.add("B3")
+        ws.add_data_validation(ids)
     ws["C3"] = '=IF(COUNTIF(CallCustomer,LookupCustomer)=0,"not on call list","on call list")'
     ws["C3"].font = Font(bold=True)
     for r, (label, formula, fmt) in enumerate(LOOKUP_FIELDS, start=5):
@@ -532,6 +607,10 @@ def _checks_sheet(wb: Workbook, inputs: BookInputs, call_last: int) -> None:
     ws.cell(row=last + 2, column=5,
             value=f'=IF(COUNTIF(E{first}:E{last},"PASS")={len(checks)},"PASS","FAIL")').font = Font(bold=True)
     _name(wb, "ChecksAll", ws.title, f"$E${last + 2}")
+    # Any FAIL, on a check row or the "All checks" cell, shows in red.
+    ws.conditional_formatting.add(
+        f"E{first}:E{last + 2}",
+        CellIsRule(operator="equal", formula=['"FAIL"'], fill=FLAG_FILL, font=FAIL_FONT))
 
 
 def write_book(inputs: BookInputs, path: Path) -> Path:

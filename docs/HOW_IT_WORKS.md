@@ -146,16 +146,16 @@ same-day reorder cannot create a gap of 0 days.
 | Sheet | What it shows | Excel features |
 |---|---|---|
 | Notes | Source, licence, cleaning counts, what the data is not | |
-| Assumptions | As-of date and overdue threshold (yellow cells you can change) | Named ranges `AsOfDate`, `OverdueThreshold`, `WindowStart` (an `EDATE` formula) |
-| Call List | One row per scored account, overdue accounts first by revenue, with a synthetic owner | Live formulas: `=AsOfDate-E5`, `=G5/F5`, `=IF(H5>=OverdueThreshold,"OVERDUE","")`, `SUMIFS` over the Data sheet, `COUNTIF` and `SUM` totals; an owner filter (drop-down) with `COUNTIFS` and `SUMIFS` per owner; AutoFilter on every column |
-| Account Lookup | Type a customer ID, see its call-list row (rank, synthetic owner) and its last 12 months | `XLOOKUP` on the call list; 12 months from `EDATE(WindowStart,0..11)` with `SUMIFS` order days and revenue on Data |
+| Assumptions | As-of date and overdue threshold (yellow cells you can change) | Named ranges `AsOfDate`, `OverdueThreshold`, `WindowStart` (an `EDATE` formula); data validation on the as-of date and the threshold |
+| Call List | One row per scored account, overdue accounts first by revenue, with a synthetic owner | Live formulas: `=AsOfDate-E5`, `=G5/F5`, `=IF(H5>=OverdueThreshold,"OVERDUE","")`, `SUMIFS` over the Data sheet, `COUNTIF` and `SUM` totals; an owner filter (drop-down) with `COUNTIFS` and `SUMIFS` per owner; AutoFilter on every column; OVERDUE rows shaded by conditional formatting |
+| Account Lookup | Type or pick a customer ID, see its call-list row (rank, synthetic owner) and its last 12 months | Drop-down list of the call list's IDs (data validation); `XLOOKUP` on the call list; 12 months from `EDATE(WindowStart,0..11)` with `SUMIFS` order days and revenue on Data |
 | Summary | Revenue by country and month; the call list by country (accounts, overdue, revenue at risk) | `SUMIFS` and `COUNTIFS` over named ranges; grand total named `SummaryRevenueTotal` |
 | Pivot | The same revenue by country and month, as a native pivot table | Pivot cache over the whole Data range, refreshed when the file opens; country in Rows, month in Columns, Sum of Revenue in Values |
 | Charts | Revenue by month (line) and revenue at risk by country (bar) | Native Excel charts whose series point at Summary formula cells |
 | Backtest | One row per past month-end: how the ratio rule and the 90-day rule did, and a chart of their precision | Counts written by Python; precision, recall and revenue captured as formulas; pooled row with `SUMIFS`; native line chart over the sheet's cells |
 | Sensitivity | The backtest at four thresholds and three window lengths, one row each, and three small grids (threshold down, window across) | Counts written by Python; rates as formulas; grids read the table with two-condition `SUMIFS` over named ranges |
 | Data | One row per customer per month per country: order days and revenue | Named ranges `DataCustomer`, `DataMonth`, `DataOrderDays`, `DataRevenue`, `DataCountry` |
-| Checks | Workbook totals compared with the SQL pipeline, and the pooled backtest rates compared with Python | `PASS` only if they agree to the penny (rates: to 6 decimals); the pivot total is read with `GETPIVOTDATA`; the backtest rates are recomputed with `SUMPRODUCT` |
+| Checks | Workbook totals compared with the SQL pipeline, and the pooled backtest rates compared with Python | `PASS` only if they agree to the penny (rates: to 6 decimals), `FAIL` shown in red by conditional formatting; the pivot total is read with `GETPIVOTDATA`; the backtest rates are recomputed with `SUMPRODUCT` |
 
 Python writes only the inputs (the monthly Data rows, each account's last order
 date and usual gap, and the country and month labels on the Summary). Everything a reader acts on is a formula, so changing the
@@ -346,6 +346,48 @@ An ID that is not on the list (for example 99999) shows "not on call list" for
 status, rank, country and owner, and 0 in every month. An account that is in
 the data but has fewer than 3 order days is also "not on call list", but its
 months still show what it bought.
+
+## Guard rails on the inputs
+
+Other people will edit this workbook, and a single wrong value in a yellow cell
+changes every flag. Excel's **data validation** refuses some values before they
+land, and **conditional formatting** colours a cell by a rule, so the result is
+easy to see.
+
+What each yellow cell accepts:
+
+| Cell | Accepts | Why that range | If you type something else |
+|---|---|---|---|
+| Overdue threshold (Assumptions B4) | A number from 1 to 10 | Below 1, an account is flagged before its usual gap has even passed. Ten times the usual gap is already far longer than any setting the backtest tried (1.5 to 3). | Excel refuses it with a message |
+| As-of date (Assumptions B3) | From the build's as-of date to the last day of the month 11 months later; for the committed book, 2011-12-09 to 2012-11-30 | Each account's last order was taken from data that stops at the build date, so an earlier date would give negative days since last order (rebuild with `callbook build --as-of` instead). After the end date the 12-month window no longer reaches any month in the data, so every revenue would be 0. | Excel refuses it with a message |
+| Customer ID (Account Lookup B3) | A drop-down of every account on the call list, in call order (overdue first) | Picking from the list avoids typing errors | Excel warns, and **Yes** keeps the ID, because an account left off the call list (fewer than 3 order days) still has a month history worth seeing |
+
+The end date, worked by hand for the committed book: the as-of month is
+December 2011. As of 30 November 2012, `WindowStart` is
+`EDATE(1 Nov 2012, -11)` = 1 December 2011, so the window still holds the
+December 2011 rows. One day later, as of 1 December 2012, it would start on
+1 January 2012, after the last month in the data.
+
+What gets coloured:
+
+- **Call List:** every row whose Flag (column I) says OVERDUE is shaded light
+  red from column A to column L. The rule is `$I5="OVERDUE"` over `A5:L3158`:
+  the `$` fixes the column, so each row looks at its own Flag cell. Because the
+  Flag is a formula over the threshold, raising the threshold un-shades rows at
+  once. In the committed book the 775 overdue accounts are rows 5 to 779; row
+  780 (customer 13807, ratio 1.99) is the first unshaded row.
+- **Checks:** any `FAIL` in the Result column, including the "All checks" cell
+  at the bottom, turns red and bold. In the committed book all 14 checks and
+  the "All checks" cell say PASS, so nothing is red.
+
+The tests read these rules back out of the saved file and check their cells and
+formulas. On a three-account book worked by hand (ratios 3.0, 1.5 and 2.0
+against a threshold of 2) LibreOffice flags rows 5 and 7 and not row 6, which
+are the rows the shading rule picks. LibreOffice also writes the rules back out
+unchanged when it saves the file.
+
+Validation checks only what is typed into the cell. Pasting a value over the
+cell gets around it, and so does changing a cell from a macro.
 
 ## Testing the rule on the past (the backtest)
 
