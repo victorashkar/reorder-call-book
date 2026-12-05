@@ -832,13 +832,13 @@ in SQL and in plain Python. XLOOKUP needs LibreOffice 24.8 or newer.
 
 `callbook bench` runs the whole build five times and keeps the middle time of
 each step, so one slow run does not decide the number. On the full data
-(1,067,371 order lines, one Apple M3 Ultra) the build takes 23.147 s. Loading,
-cleaning and scoring the lines take well under a second (0.591 s together).
-The backtest takes 5.583 s and the sensitivity grid 15.052 s, 89.1% of the
+(1,067,371 order lines, one Apple M3 Ultra) the build takes 23.542 s. Loading,
+cleaning and scoring the lines take well under a second (0.616 s together).
+The backtest takes 5.594 s and the sensitivity grid 15.294 s, 88.7% of the
 total between them: the backtest cleans and scores the data again at each of
 16 month-ends, so no future line leaks in, and the grid does that again for
-three window lengths. Writing the workbook takes 1.921 s, and almost half of
-it (0.942 s) is the pivot table, because a pivot keeps its own copy of all
+three window lengths. Writing the workbook takes 2.038 s, and almost half of
+it (0.987 s) is the pivot table, because a pivot keeps its own copy of all
 25,431 Data rows inside the file so Excel can rebuild it without the formulas.
 
 These numbers live in `artifacts/bench.json`. The README table is printed from

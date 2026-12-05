@@ -172,6 +172,14 @@ benchmark was rerun with the backtest and the pivot timed
 data; its 33 printed rows (16 cutoffs, 16 comparisons and the pooled row)
 equal the two backtest tables below.
 
+For the 1.0.0 release (2026-12-05) everything was run again with version
+1.0.0 on the same file: `callbook build`, `check` (14 of 14 PASS),
+`excel-check` (7 of 7 PASS), `backtest` (the same 33 rows),
+`backtest --sensitivity` and `backtest --floors` (both CSVs byte for byte the
+same as before), `preview` (only the workbook hash in `site/data.json`
+changed) and `bench`. Only the version in the build record and the benchmark
+times changed; the times below are from that run.
+
 `callbook build` (full data, threshold 2.0, at least 3 order days, usual gap
 floor 14 days):
 
@@ -382,19 +390,19 @@ fails if the two differ.
 
 | Stage | Extract (18,905 lines) | Full data (1,067,371 lines) |
 |---|---:|---:|
-| load CSV | 0.033 s | 0.242 s |
-| clean (SQL) | 0.034 s | 0.274 s |
-| cadence (SQL) | 0.015 s | 0.075 s |
-| backtest and rule comparison | 0.721 s | 5.583 s |
-| sensitivity grid | 1.947 s | 15.052 s |
-| write pivot table (cache, records, table) | 0.017 s | 0.942 s |
-| write the other sheets and save .xlsx | 0.041 s | 0.979 s |
-| **build total** | **2.807 s** (6,734 raw lines/s) | **23.147 s** (46,112 raw lines/s) |
-| LibreOffice recalculation | 1.254 s | 2.140 s |
+| load CSV | 0.034 s | 0.248 s |
+| clean (SQL) | 0.035 s | 0.289 s |
+| cadence (SQL) | 0.015 s | 0.079 s |
+| backtest and rule comparison | 0.729 s | 5.594 s |
+| sensitivity grid | 1.963 s | 15.294 s |
+| write pivot table (cache, records, table) | 0.017 s | 0.987 s |
+| write the other sheets and save .xlsx | 0.045 s | 1.051 s |
+| **build total** | **2.839 s** (6,659 raw lines/s) | **23.542 s** (45,339 raw lines/s) |
+| LibreOffice recalculation | 1.204 s | 2.365 s |
 
-Extract (18,905 lines): the backtest (16 cutoffs) and the sensitivity grid (12 settings over 14 cutoffs) take 2.667 s of the 2.807 s (95.0%). Writing the pivot table, whose cache records repeat all 606 Data rows, takes 0.017 s of the 0.058 s spent writing the workbook (29.9%); the file is 0.06 MB. Pooled over the 15 full windows, the timed backtest listed 269 account-cutoffs per rule; 173 on the cadence list and 183 on the flat list placed no order in the window (64.3% against 68.0%).
+Extract (18,905 lines): the backtest (16 cutoffs) and the sensitivity grid (12 settings over 14 cutoffs) take 2.692 s of the 2.839 s (94.8%). Writing the pivot table, whose cache records repeat all 606 Data rows, takes 0.017 s of the 0.062 s spent writing the workbook (27.9%); the file is 0.06 MB. Pooled over the 15 full windows, the timed backtest listed 269 account-cutoffs per rule; 173 on the cadence list and 183 on the flat list placed no order in the window (64.3% against 68.0%).
 
-Full data (1,067,371 lines): the backtest (16 cutoffs) and the sensitivity grid (12 settings over 14 cutoffs) take 20.636 s of the 23.147 s (89.1%). Writing the pivot table, whose cache records repeat all 25,431 Data rows, takes 0.942 s of the 1.921 s spent writing the workbook (49.0%); the file is 1.15 MB. Pooled over the 15 full windows, the timed backtest listed 9,116 account-cutoffs per rule; 5,136 on the cadence list and 5,726 on the flat list placed no order in the window (56.3% against 62.8%).
+Full data (1,067,371 lines): the backtest (16 cutoffs) and the sensitivity grid (12 settings over 14 cutoffs) take 20.888 s of the 23.542 s (88.7%). Writing the pivot table, whose cache records repeat all 25,431 Data rows, takes 0.987 s of the 2.038 s spent writing the workbook (48.4%); the file is 1.15 MB. Pooled over the 15 full windows, the timed backtest listed 9,116 account-cutoffs per rule; 5,136 on the cadence list and 5,726 on the flat list placed no order in the window (56.3% against 62.8%).
 <!-- bench.json table: end -->
 
 ### Backtest at month-end cutoffs
@@ -834,6 +842,20 @@ is skipped; the other capture tests need only the standard library.
   the eleven sheets.
 - The pivot's source is the fixed range `Data!A1:E25432`. Rows added below it
   are not picked up by a refresh unless the source range is changed.
+- The full data (about 45 MB zipped) is not in the repository. CI builds,
+  checks and benchmarks a book from the 18,905-line extract only. The
+  committed workbook, the preview page, `artifacts/bench.json`, the two
+  backtest CSVs and every full-data figure in this README were produced on
+  one machine after `callbook fetch`; the two tests that read the full file
+  (cleaning counts and "What I learned") are skipped where it is missing,
+  as in CI. Tests that read the committed files run everywhere.
+- Benchmark times come from one machine (the one named in the table) and
+  vary between runs; they show where the time goes, not what another
+  computer will take.
+- The data ends on 2011-12-09. The call book is a worked example on old
+  public data, not a list anyone should call; the as-of date can only be
+  moved forward to 2012-11-30, and later dates would leave the 12-month
+  window empty.
 
 ## What I learned
 
@@ -878,16 +900,19 @@ predict lost customers better is not measured.
 
 ## Next steps
 
-From the rest of `docs/ROADMAP.md`:
+All 20 roadmap items are built and v1.0.0 is released
+(`docs/RELEASE_NOTES_1.0.0.md`). What is still open:
 
 1. Work through the ten desktop Excel steps in `docs/EXCEL_CHECKLIST.md`
    (open without a repair prompt, XLOOKUP results, the Checks sheet, pivot
    refresh, the threshold change, data validation, the charts, save and
    reopen). None is confirmed by hand yet; the pivot refresh, the charts and
    the Backtest chart in desktop Excel are the open part of roadmap items 4,
-   5 and 8.
-2. Release v1.0.0 (roadmap item 20), with the checklist results written into
-   the checklist, the limitations and the changelog.
+   5 and 8. The results go into the checklist, the limitations and the
+   changelog.
+2. Score the mean-gap rule in the backtest. "What I learned" shows it lists
+   683 accounts instead of 775, but whether it predicts lost customers
+   better or worse is not measured.
 
 ## Licence
 

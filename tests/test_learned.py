@@ -174,8 +174,8 @@ def test_next_steps_are_the_open_roadmap_items():
     steps = _section(README.read_text(), "## Next steps")
     roadmap = ROADMAP.read_text()
     open_items = [m.group(1) for m in re.finditer(r"^(\d+)\. (?!.*Done)", roadmap, re.M)]
-    assert "19" not in open_items, "mark item 19 done in docs/ROADMAP.md"
-    assert "20" in open_items and "v1.0.0" in steps
+    assert open_items == [], f"roadmap items not marked done: {open_items}"
+    assert "v1.0.0 is released" in steps and "docs/RELEASE_NOTES_1.0.0.md" in steps
     # The desktop Excel checks are the open part of items 4, 5, 8 and 15.
     assert "docs/EXCEL_CHECKLIST.md" in steps and "not yet checked by hand" in roadmap
 
