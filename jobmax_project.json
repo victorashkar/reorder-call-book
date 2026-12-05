@@ -2,7 +2,7 @@
   "name": "reorder-call-book",
   "language": "Python",
   "tech": [
-    "Microsoft Excel (XLOOKUP, SUMIFS, named ranges, native pivot table, native charts)",
+    "Microsoft Excel (XLOOKUP, SUMIFS, SUMPRODUCT, named ranges, native pivot table, native charts)",
     "Python",
     "SQL (DuckDB)",
     "openpyxl (pivot cache, pivot table and chart objects)",
@@ -19,7 +19,7 @@
   ],
   "summary": {
     "what": "A Python package that turns the public UCI Online Retail II order lines into an Excel call book: accounts that have gone quiet for longer than their own usual gap between orders, ranked by trailing 12-month revenue at risk.",
-    "how": "DuckDB SQL cleans the raw lines with one counted reason per dropped line, nets each cancellation against the customer's earlier orders of the same item, and computes each account's median gap, days since last order and overdue ratio; openpyxl writes a workbook whose answers are live Excel formulas over named ranges, plus a native pivot table (cache definition, records and table parts) over the Data range; tests recalculate it in headless LibreOffice and compare with SQL and plain Python. A backtest re-cleans and re-scores the lines dated up to each of 16 month-end cutoffs and records who placed no order in the next 90 days. At each cutoff it compares the top N accounts by overdue ratio with the N the flat 90-day rule lists, on precision, recall and lost revenue captured.",
+    "how": "DuckDB SQL cleans the raw lines with one counted reason per dropped line, nets each cancellation against the customer's earlier orders of the same item, and computes each account's median gap, days since last order and overdue ratio; openpyxl writes a workbook whose answers are live Excel formulas over named ranges, plus a native pivot table (cache definition, records and table parts) over the Data range; tests recalculate it in headless LibreOffice and compare with SQL and plain Python. A backtest re-cleans and re-scores the lines dated up to each of 16 month-end cutoffs and records who placed no order in the next 90 days. At each cutoff it compares the top N accounts by overdue ratio with the N the flat 90-day rule lists, on precision, recall and lost revenue captured, and writes the result to a Backtest sheet with a native precision chart and SUMPRODUCT checks against Python.",
     "hardest": "Proving the spreadsheet formulas are right without Excel: openpyxl cannot calculate, Ubuntu's LibreOffice is too old for XLOOKUP, and DuckDB pushed TRY_CAST into the CSV reader so bad values crashed instead of being counted, which had to be fixed by loading raw lines as text first.",
     "say": "I built a weekly call list for a sales team that judges each customer against their own ordering rhythm instead of a flat 90-day rule, on 1.07 million real order lines. Every number in the Excel file is a live formula, so changing the threshold reflows the flags, and a Checks sheet ties the workbook back to the SQL totals to the penny. The tests open the file in LibreOffice, recalculate it and compare the results with independent Python."
   }

@@ -43,7 +43,8 @@ def cmd_build(args) -> int:
     as_of = dt.date.fromisoformat(args.as_of) if args.as_of else None
     started = time.perf_counter()
     result = build(source, Path(args.out), as_of=as_of, threshold=args.threshold,
-                   min_orders=args.min_orders)
+                   min_orders=args.min_orders, backtest=not args.no_backtest,
+                   window_days=args.window, flat_days=args.flat_days)
     seconds = time.perf_counter() - started
     rep = result.clean_report
     print(f"source        {source}")
@@ -54,6 +55,8 @@ def cmd_build(args) -> int:
     print(f"kept lines    {rep.kept_rows:,}  (reconciles: {rep.reconciles})")
     print(f"data rows     {len(result.inputs.months):,} account-months")
     print(f"call list     {len(result.inputs.accounts):,} scorable accounts")
+    if result.inputs.backtest is not None:
+        print(f"backtest      {len(result.inputs.backtest)} month-end cutoffs on the Backtest sheet")
     print(f"wrote         {result.path}  in {seconds:.2f} s")
     _write_build_record(result, source)
     return 0
@@ -169,6 +172,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--as-of", help="cutoff date YYYY-MM-DD (default: latest order date)")
     p.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD)
     p.add_argument("--min-orders", type=int, default=DEFAULT_MIN_ORDERS)
+    p.add_argument("--window", type=int, default=DEFAULT_WINDOW_DAYS,
+                   help="backtest window: days after each cutoff in which an order counts as a return")
+    p.add_argument("--flat-days", type=int, default=FLAT_RULE_DAYS,
+                   help="days since last order for the flat rule on the Backtest sheet")
+    p.add_argument("--no-backtest", action="store_true", help="leave out the Backtest sheet")
     p.set_defaults(func=cmd_build)
 
     p = sub.add_parser("check", help="recalculate a workbook in LibreOffice and print its Checks sheet")

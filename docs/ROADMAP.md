@@ -14,7 +14,7 @@ The rest of `docs/DESIGN.md` is built one pull request at a time, in this order:
 5. Native charts: monthly revenue and overdue revenue by country. Done; drawing in desktop Excel not yet checked by hand.
 6. Backtest over rolling month-end cutoffs with no future data, with a leakage test. Done.
 7. Cadence rule against the flat 90-day rule at equal list length: precision, recall, revenue captured. Done; the flat rule is more precise, the cadence rule captures slightly more revenue.
-8. Backtest sheet and chart in the workbook.
+8. Backtest sheet and chart in the workbook. Done; drawing in desktop Excel not yet checked by hand.
 9. Sensitivity of the backtest to threshold and window length.
 10. A floor on the usual gap for very short-cycle accounts.
 11. Account Lookup with a 12-month history.

@@ -61,9 +61,11 @@ def test_no_cell_holds_an_error_value(book):
 def test_every_check_cell_passes(book):
     _, wb, _ = book
     ws = wb["Checks"]
-    results = [ws.cell(row=r, column=5).value for r in range(4, 12)]
-    assert results == ["PASS"] * 8
-    assert ws["E13"].value == "PASS"
+    # 8 workbook checks, then 6 backtest checks (the build runs the backtest by default).
+    results = [ws.cell(row=r, column=5).value for r in range(4, 18)]
+    assert results == ["PASS"] * 14
+    assert ws["A12"].value == "Backtest pooled precision, cadence rule"
+    assert ws["E19"].value == "PASS"
 
 
 def test_call_list_formulas_match_sql(book, sql_accounts):
