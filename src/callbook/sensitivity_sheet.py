@@ -30,8 +30,8 @@ PP_FMT = '+0.0%;-0.0%;0.0%'
 
 # header, width, named range, number format. Columns A:K are inputs written by Python.
 INPUT_COLUMNS = [
-    ("Threshold (overdue ratio)", 10, "SensThreshold", "0.0"),
-    ("Window (days)", 8, "SensWindow", "0"),
+    ("Threshold (overdue ratio)", 13, "SensThreshold", "0.0"),
+    ("Window (days)", 10, "SensWindow", "0"),
     ("Cutoffs pooled", 8, None, "0"),
     ("Scorable accounts (summed over cutoffs)", 12, "SensScorable", "#,##0"),
     ("No order in window", 11, "SensNoOrder", "#,##0"),
@@ -106,7 +106,7 @@ def add_sensitivity_sheet(wb, result: SensitivityResult) -> int:
     for col, (label, width) in enumerate(zip(labels, widths), start=1):
         _header_cell(ws, HEADER_ROW, col, label)
         ws.column_dimensions[get_column_letter(col)].width = width
-    ws.row_dimensions[HEADER_ROW].height = 75
+    ws.row_dimensions[HEADER_ROW].height = 90
 
     for i, c in enumerate(result.cells):
         r = FIRST_ROW + i
@@ -130,6 +130,7 @@ def add_sensitivity_sheet(wb, result: SensitivityResult) -> int:
         ws.cell(row=row, column=1, value=title).font = Font(bold=True)
         head = row + 1
         _header_cell(ws, head, 1, "Threshold \\ window (days)")
+        ws.row_dimensions[head].height = 45
         for j, w in enumerate(result.windows, start=2):
             _header_cell(ws, head, j, w)
         for i, t in enumerate(result.thresholds, start=1):

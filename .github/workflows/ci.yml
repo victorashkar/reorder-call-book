@@ -69,6 +69,7 @@ jobs:
         run: |
           callbook chart-png /tmp/ci-book.xlsx --out chart-png/charts-extract.png
           callbook chart-png /tmp/ci-book.xlsx --sheet Backtest --out chart-png/backtest-extract.png
+          callbook chart-png /tmp/ci-book.xlsx --sheet Sensitivity --out chart-png/sensitivity-extract.png
 
       - name: Upload the sheet PNGs
         uses: actions/upload-artifact@v4
@@ -79,6 +80,9 @@ jobs:
 
       - name: Backtest the committed extract at month-end cutoffs
         run: callbook backtest --source data/extract/online_retail_ii_extract.csv
+
+      - name: Sensitivity grid on the committed extract (thresholds x windows)
+        run: callbook backtest --sensitivity --source data/extract/online_retail_ii_extract.csv --sensitivity-out /tmp/sensitivity-extract.csv
 
       - name: Benchmark the build on the committed extract
         run: callbook bench --source data/extract/online_retail_ii_extract.csv --runs 3 --recalc
