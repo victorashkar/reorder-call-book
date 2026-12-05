@@ -75,5 +75,8 @@ jobs:
           path: chart-png/charts-extract.png
           if-no-files-found: error
 
+      - name: Backtest the committed extract at month-end cutoffs
+        run: callbook backtest --source data/extract/online_retail_ii_extract.csv
+
       - name: Benchmark the build on the committed extract
         run: callbook bench --source data/extract/online_retail_ii_extract.csv --runs 3 --recalc

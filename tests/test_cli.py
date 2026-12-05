@@ -105,3 +105,18 @@ def test_chart_png_command_writes_a_png(soffice, tmp_path, capsys):
     assert main(["chart-png", str(ARTIFACT), "--out", str(out)]) == 0
     assert out.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
     assert f"wrote {out}" in capsys.readouterr().out
+
+
+def test_backtest_command_on_the_extract(tmp_path, capsys):
+    out = tmp_path / "accounts.csv"
+    assert main(["backtest", "--source", str(EXTRACT_CSV), "--first", "2011-07-01",
+                 "--last", "2011-09-30", "--accounts-out", str(out)]) == 0
+    text = capsys.readouterr().out
+    assert "window 90 days, threshold 2.0, min orders 3, data ends 2011-12-08" in text
+    rows = [l for l in text.splitlines() if l[:4] == "2011"]
+    assert [r[:10] for r in rows] == ["2011-07-31", "2011-08-31", "2011-09-30"]
+    assert "window runs past the data" in rows[-1] and "past" not in rows[0]
+    lines = out.read_text().splitlines()
+    assert lines[0].startswith("cutoff,customer_id,orders,last_order")
+    accounts = [int(r.split()[2]) for r in rows]
+    assert len(lines) - 1 == sum(accounts)

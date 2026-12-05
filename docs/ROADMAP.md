@@ -12,7 +12,7 @@ The rest of `docs/DESIGN.md` is built one pull request at a time, in this order:
 3. Country on the Data sheet and a Summary sheet built with SUMIFS. Done.
 4. Native, refreshable Excel pivot table of revenue by country and month (pivot cache and table parts). Done; refresh in desktop Excel not yet checked by hand.
 5. Native charts: monthly revenue and overdue revenue by country. Done; drawing in desktop Excel not yet checked by hand.
-6. Backtest over rolling month-end cutoffs with no future data, with a leakage test.
+6. Backtest over rolling month-end cutoffs with no future data, with a leakage test. Done.
 7. Cadence rule against the flat 90-day rule at equal list length: precision, recall, revenue captured.
 8. Backtest sheet and chart in the workbook.
 9. Sensitivity of the backtest to threshold and window length.
