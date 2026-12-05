@@ -289,6 +289,79 @@ On the Call List, choose an owner in the yellow "Owner filter" cell to see that
 owner's overdue count and revenue at risk; "All" shows the whole list. The
 AutoFilter arrow on the owner column hides the other owners' rows.
 
+## Testing the rule on the past (the backtest)
+
+A rule for who to call should be judged on what it would have said at the
+time, then checked against what customers actually did next. The backtest does
+that at every month-end from 30 June 2010 to 30 September 2011 (16 cutoffs):
+
+1. **Pretend it is the cutoff day.** Keep only the invoice lines dated on or
+   before that day, and clean them again from scratch.
+2. **Score.** Work out every account's usual gap and overdue ratio as of that
+   day, exactly as the call book does. An account with at least 3 order days
+   and a ratio of 2.0 or more is **flagged**.
+3. **Look ahead.** Using all the data, check whether the account placed an
+   order in the next 90 days (the day after the cutoff up to cutoff + 90). If
+   not, it is **non-returning** for that cutoff.
+
+The backtest only records the two sets. Whether the flagged list catches the
+non-returning accounts better than "no order in 90 days" does is the next
+step (docs/ROADMAP.md).
+
+### Why the data is cleaned again for every cutoff
+
+Step 1 is the important one. Cleaning nets each cancellation against the
+customer's earlier orders. If the whole file were cleaned once and then cut at
+the cutoff, a cancellation made in April would already have removed a March
+order when "looking" from 31 March. On 31 March nobody could know that, so the
+backtest would be using the future. This is called **leakage**: the results
+look better or worse than the rule could really have done.
+
+A made-up example (it is one of the tests): a customer orders on 1, 11 and 21
+January and again on 25 March, then cancels the 25 March order on 5 April.
+
+| As of 31 March | Cleaned with only lines up to 31 March | Cleaned once with all the data |
+|---|---|---|
+| Last order | 25 March | 21 January |
+| Gaps | 10, 10, 63, usual gap 10 | 10, 10, usual gap 10 |
+| Days since last order | 6 | 69 |
+| Overdue ratio | 0.6, not flagged | 6.9, flagged |
+
+The left column is what an analyst would have seen. On the real data, cleaning
+once would have changed the revenue in the last 12 months of 3,651 account
+rows across the 16 cutoffs (by GBP 309,379.54 in total), the last order date or
+number of order days of 69, removed 14 accounts entirely and changed 6 flags.
+
+The test that guards this: run the backtest, then add orders and
+cancellations dated after the cutoff and run it again. Every account's
+numbers and flag at that cutoff must be the same. A second test does the same
+with the real extract by deleting every line after a cutoff.
+
+### A small case worked by hand
+
+The test file builds made-up customers and checks the sets at 31 March 2011
+(window 1 April to 29 June: 30 + 31 + 29 = 90 days):
+
+| Customer | Order days up to 31 March | Usual gap | Days since | Ratio | Flagged | Next order | Non-returning |
+|---|---|---:|---:|---:|---|---|---|
+| 1001 | 9 Feb, 19 Feb, 1 Mar | 10 | 30 | 3.00 | yes | none | yes |
+| 1002 | 20 Jan, 19 Feb, 21 Mar | 30 | 10 | 0.33 | no | 20 Apr | no |
+| 1003 | 1 Jan, 21 Jan, 10 Feb | 20 | 49 | 2.45 | yes | 29 Jun (last day of the window) | no |
+| 1004 | 1 Dec, 15 Jan, 1 Mar | 45 | 30 | 0.67 | no | 30 Jun (one day too late) | yes |
+| 1005 | 1 Feb, 1 Mar | 28 | 30 | 1.07 | no, only 2 order days | none | not scored |
+| 1007 | 1, 11, 21 Jan, 25 Mar | 10 | 6 | 0.60 | no | none (25 Mar cancelled on 5 Apr) | yes |
+| 1008 | 31 Jan, 28 Feb, 31 Mar | 29.5 | 0 | 0.00 | no | none | yes |
+
+Customer 1006 first orders on 10 April, so it is not an account yet on 31
+March. Flagged: {1001, 1003}. Non-returning (scored accounts): {1001, 1004,
+1007, 1008}. Both: {1001}. An order on the cutoff day itself (1008) is history,
+not a return.
+
+The last cutoff, 30 September 2011, has a window that ends on 29 December, but
+the data stops on 9 December, so only 70 of its 90 days are seen. Some
+accounts counted as non-returning there may have ordered later in December.
+The backtest marks that cutoff instead of hiding it.
+
 ## How the formulas are tested without Excel
 
 openpyxl writes formulas but cannot calculate them. The tests open the workbook
@@ -305,5 +378,6 @@ in SQL and in plain Python. XLOOKUP needs LibreOffice 24.8 or newer.
 - Which order a cancellation reverses is a choice (the most recent one), not
   a fact in the data. For a customer who bought the same item several times,
   a different choice could move revenue between months.
-- Whether the ratio rule actually beats the 90-day rule has not been measured
-  yet; the backtest that compares them is planned (docs/ROADMAP.md).
+- The backtest records which accounts were flagged and which placed no order
+  in the next 90 days, but whether the ratio rule beats the 90-day rule has
+  not been measured yet; that comparison is the next step (docs/ROADMAP.md).

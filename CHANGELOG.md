@@ -30,3 +30,9 @@ All notable changes to this project are listed here.
   Both read Summary formula cells, so the bars change with the overdue
   threshold. `callbook chart-png` renders the sheet to PNG with LibreOffice;
   CI uploads that PNG as an artifact.
+- New `callbook backtest` command: at each month-end from 2010-06-30 to
+  2011-09-30 it cleans and scores the data using only lines dated up to that
+  day, flags accounts at or above the threshold, and records which accounts
+  placed no order in the following 90 days (`--window`). It prints one row per
+  cutoff, marks a window that runs past the data, and can write one CSV row
+  per account per cutoff (`--accounts-out`).

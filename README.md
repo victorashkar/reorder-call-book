@@ -52,7 +52,11 @@ in a workbook the team can open, filter and trust.
 6. **Chart** with openpyxl: a Charts sheet with a line chart of revenue by
    month and a bar chart of revenue at risk by country. Their series point at
    Summary formula cells, so they move with the threshold.
-7. **Check** by recalculating the workbook in headless LibreOffice and comparing
+7. **Backtest** at each month-end from June 2010 to September 2011: clean
+   and score again using only lines dated up to the cutoff, flag accounts at or
+   above the threshold, and record which accounts placed no order in the
+   following 90 days.
+8. **Check** by recalculating the workbook in headless LibreOffice and comparing
    its formula results with SQL and plain Python.
 
 `docs/HOW_IT_WORKS.md` explains the rule and works one real account by hand.
@@ -75,6 +79,8 @@ flowchart LR
     WB --> XLSX[artifacts/reorder-call-book.xlsx]
     XLSX -->|recalc.py: LibreOffice headless| VALS[recalculated values]
     VALS --> TESTS[pytest: compare with SQL and Python]
+    LOAD -->|callbook backtest| BT[backtest.py<br/>per month-end cutoff:<br/>clean + cadence on lines<br/>up to the cutoff only]
+    BT --> BTOUT[flags and next-90-day<br/>outcome per account]
 ```
 
 | Module | One job |
@@ -90,8 +96,9 @@ flowchart LR
 | `pivot.py` | write the pivot cache definition, cache records and pivot table definition over the Data range |
 | `charts.py` | write the Charts sheet: a line chart and a bar chart whose series reference Summary ranges |
 | `recalc.py` | recalculate a workbook with LibreOffice headless; render one sheet to PNG |
+| `backtest.py` | at each month-end cutoff, clean and score with no later lines; record flags and who ordered in the next window |
 | `bench.py` | time each stage |
-| `cli.py` | `callbook fetch / extract / build / check / bench` |
+| `cli.py` | `callbook fetch / extract / build / check / chart-png / backtest / bench` |
 
 ## Results
 
@@ -216,9 +223,49 @@ Writing the pivot cache records (a second copy of all 25,431 Data rows) about
 doubles the time to write the full workbook, and its size goes from 0.93 MB
 to 1.14 MB.
 
+### Backtest at month-end cutoffs
+
+`callbook backtest` (full data, 16 month-end cutoffs, threshold 2.0, at least
+3 order days, 90-day window; 6.3 s wall clock on the machine above). For each
+cutoff the raw lines dated after it are set aside and the cleaning and cadence
+steps run again on the rest. Whether an account ordered in the window comes
+from the data cleaned in full. "No order" counts scorable accounts only.
+
+| Cutoff | Accounts | Scorable | Flagged | No order in next 90 days | Flagged and no order |
+|---|---:|---:|---:|---:|---:|
+| 2010-06-30 | 2,945 | 998 | 140 | 243 | 54 |
+| 2010-07-31 | 3,133 | 1,131 | 178 | 248 | 70 |
+| 2010-08-31 | 3,294 | 1,269 | 244 | 261 | 84 |
+| 2010-09-30 | 3,531 | 1,432 | 268 | 372 | 106 |
+| 2010-10-31 | 3,903 | 1,653 | 284 | 557 | 131 |
+| 2010-11-30 | 4,229 | 1,893 | 286 | 878 | 172 |
+| 2010-12-31 | 4,303 | 2,002 | 405 | 953 | 236 |
+| 2011-01-31 | 4,376 | 2,073 | 600 | 986 | 330 |
+| 2011-02-28 | 4,502 | 2,148 | 682 | 976 | 375 |
+| 2011-03-31 | 4,680 | 2,221 | 720 | 1,017 | 423 |
+| 2011-04-30 | 4,786 | 2,308 | 781 | 1,044 | 492 |
+| 2011-05-31 | 4,899 | 2,407 | 806 | 1,162 | 525 |
+| 2011-06-30 | 5,007 | 2,497 | 805 | 1,189 | 534 |
+| 2011-07-31 | 5,108 | 2,592 | 862 | 1,134 | 532 |
+| 2011-08-31 | 5,216 | 2,659 | 929 | 1,046 | 502 |
+| 2011-09-30 | 5,404 | 2,771 | 864 | 1,242 | 533 |
+
+The last cutoff's window would end on 2011-12-29 but the data ends on
+2011-12-09, so only 70 of its 90 days are observed and its "no order" count
+is an upper bound; the command marks it.
+
+Cleaning once over the whole file and then cutting at each cutoff would have
+leaked: a cancellation made after a cutoff takes back an order dated before
+it. Measured on the full data over the 16 cutoffs (69,316 account rows), that
+shortcut changes trailing 12-month revenue on 3,651 rows (GBP 309,379.54 in
+total), the last order date or order-day count on 69, drops 14 accounts and
+changes 6 flags. The tests guard against it: adding orders and cancellations
+after a cutoff, or deleting every line of the extract after one, must leave
+that cutoff's numbers and flags unchanged.
+
 Not measured yet: whether the overdue-ratio rule finds non-returning accounts
-better than the 90-day rule. That backtest is the next piece of work
-(`docs/ROADMAP.md`).
+better than the flat 90-day rule at the same list length. That comparison is
+the next piece of work (`docs/ROADMAP.md`).
 
 ## How to run
 
@@ -232,11 +279,15 @@ callbook fetch            # download the full dataset (about 45 MB) to data/raw/
 callbook build            # full data -> artifacts/reorder-call-book.xlsx
 callbook check            # recalculate in LibreOffice and print the Checks sheet
 callbook chart-png --out charts.png   # render the Charts sheet to PNG with LibreOffice
+callbook backtest         # month-end cutoffs 2010-06-30 .. 2011-09-30, 90-day window
 callbook bench --recalc   # time each stage
 pytest                    # tests
 ```
 
 Options for `build`: `--as-of YYYY-MM-DD`, `--threshold 2.0`, `--min-orders 3`.
+Options for `backtest`: `--first` and `--last` (cutoff months), `--window 90`,
+`--threshold`, `--min-orders`, and `--accounts-out FILE.csv` for one row per
+account per cutoff.
 
 The recalculation tests and `callbook check` need LibreOffice 24.8 or newer
 (XLOOKUP support), as `soffice` on the PATH or in the `SOFFICE` environment
@@ -261,8 +312,10 @@ as a build artifact.
   that orders every 3 days is flagged after 6 quiet days.
 - The call order (rank) is fixed when the book is built. Changing the threshold
   in Excel changes the flags and totals, not the row order.
-- The rule has not been backtested yet, so there is no claim that it beats the
-  flat 90-day rule.
+- The backtest records flags and outcomes, but the rule has not yet been
+  compared with the flat 90-day rule, so there is no claim that it beats it.
+- The backtest's outcome uses the data cleaned in full, so an order later
+  cancelled in full does not count as a return.
 - "No order in a window" is not proof that a customer was lost.
 - Country is what the invoice says. It is the billing country in a UK
   retailer's records, not a sales territory, and 12 customers have more than one.
