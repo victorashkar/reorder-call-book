@@ -4,6 +4,13 @@ All notable changes to this project are listed here.
 
 ## [Unreleased]
 
+- The README architecture diagram now shows the cancellation netting step, the
+  module that writes each sheet (Pivot, Charts, Backtest, Sensitivity), the
+  package check, the benchmark and the preview page; the module table lists
+  every file in `src/callbook`, and a test keeps it that way.
+- `docs/HOW_IT_WORKS.md` has a sheet-by-sheet map: which module writes each
+  sheet, which values Python types in, and which other sheets it reads. A test
+  checks the map against a built workbook.
 - Cancellations are now netted against the same customer's earlier orders of the
   same item (most recent first) instead of only being dropped, so revenue and
   order days are net. The cleaning counts split them into
